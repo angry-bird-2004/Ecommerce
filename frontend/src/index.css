@@ -1,0 +1,144 @@
+* {
+  margin: 0;
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+  -webkit-text-size-adjust: 100%;
+}
+
+:root {
+  color-scheme: light;
+  --page-color: #fff;
+  --surface-color: #fff;
+  --text-color: #1d2433;
+  --text-secondary: #647084;
+  --border-color: #e3e7ed;
+  --accent-color: #e83d4b;
+  --focus-color: #2563eb;
+  --page-gutter: clamp(16px, 4vw, 56px);
+  --content-width: 1280px;
+  --section-space: clamp(48px, 7vw, 96px);
+  --content-gap: clamp(16px, 2.5vw, 32px);
+  --surface-radius: 18px;
+  --surface-shadow: 0 8px 28px rgb(15 23 42 / 7%);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --page-color: #12151b;
+  --surface-color: #1c212b;
+  --text-color: #f2f4f8;
+  --text-secondary: #aab4c3;
+  --border-color: #343c49;
+  --surface-shadow: 0 8px 28px rgb(0 0 0 / 22%);
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  overflow-x: hidden;
+  background: var(--page-color);
+  color: var(--text-color);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+    sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+img,
+svg,
+video {
+  max-width: 100%;
+}
+
+img {
+  height: auto;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+input,
+select,
+textarea,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--focus-color);
+  outline-offset: 3px;
+}
+
+a {
+  color: inherit;
+}
+
+code {
+  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
+    monospace;
+}
+
+::selection {
+  background: rgb(232 61 75 / 20%);
+}
+
+:root[data-theme='dark'] .item-price-new,
+:root[data-theme='dark'] .shopcategory-indexSort p span,
+:root[data-theme='dark'] .nav-logo p {
+  color: var(--text-color);
+}
+
+:root[data-theme='dark'] .catalog-filters input,
+:root[data-theme='dark'] .catalog-filters select,
+:root[data-theme='dark'] .nav-login-cart button,
+:root[data-theme='dark'] .cartitem-promocode-input input {
+  background: var(--surface-color);
+  color: var(--text-color);
+}
+
+:root[data-theme='dark'] .cartitems,
+:root[data-theme='dark'] .cartitem-total,
+:root[data-theme='dark'] .checkout-container,
+:root[data-theme='dark'] .loginsinup-container {
+  color: var(--text-color);
+}
+
+@media (max-width: 600px) {
+  body {
+    font-size: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

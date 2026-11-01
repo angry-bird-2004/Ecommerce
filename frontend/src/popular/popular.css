@@ -1,0 +1,132 @@
+.popular{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    height: 90vh;
+}
+.popular h1{
+    font-size: 50px;
+    font-weight: 600;
+    color: #333;
+    
+}
+.popular hr{
+    width: 200px;
+    height: 6px;
+    border-radius: 10px;
+    background: #252525;
+}
+.popular-item{
+    margin-top: 50px;
+    display: flex;
+    gap: 30px;
+}
+/* media */
+@media(max-width:1280px){
+    .popular{
+        height: 70vh;
+    }
+    .popular h1{
+        font-size: 40px;
+        color: rgb(17, 104, 204);
+    }
+    .popular hr{
+        width: 160px;
+        height: 4px;
+    }
+    .popular-item{
+        gap: 20px;
+        margin-top: 30px;
+    }
+}
+@media(max-width:1024px){
+    .popular{
+        height: 60vh;
+    }
+    .popular h1{
+        font-size: 30px;
+        color: rgb(17, 104, 204);
+    }
+    .popular hr{
+        width: 120px;
+        height: 3px;
+    }
+    .popular-item{
+        gap: 15px;
+        margin-top: 20px;
+    }
+}
+@media(max-width:800px){
+    .popular{
+        height: 50vh;
+        gap: 6px;
+    }
+    .popular h1{
+        font-size: 20px;
+        color: rgb(17, 104, 204);
+    }
+    .popular hr{
+        width: 100px;
+        height: 3px;
+    }
+    .popular-item{
+        gap: 5px;
+        
+    }
+}
+@media(max-width:500px){
+    .popular{
+        height: auto;
+        padding: 44px 16px;
+    }
+    .popular-item{
+        display: grid;
+        width: 100%;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px 12px;
+        margin-top: 20px;
+    }
+}
+
+.popular {
+    width: min(var(--content-width), calc(100% - var(--page-gutter) * 2));
+    height: auto;
+    margin: 0 auto;
+    padding: var(--section-space) 0;
+    gap: 12px;
+}
+
+.popular h1 {
+    color: var(--text-color);
+    font-size: clamp(1.7rem, 3.2vw, 2.6rem);
+    text-align: center;
+}
+
+.popular hr {
+    width: clamp(72px, 10vw, 112px);
+    height: 4px;
+    border: 0;
+    background: var(--accent-color);
+}
+
+.popular-item {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--content-gap);
+    margin-top: clamp(20px, 3vw, 36px);
+}
+
+@media (max-width: 800px) {
+    .popular-item {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 500px) {
+    .popular {
+        width: calc(100% - var(--page-gutter) * 2);
+        padding-block: 40px;
+    }
+}

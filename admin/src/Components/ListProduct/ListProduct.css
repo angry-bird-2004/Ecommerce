@@ -1,0 +1,434 @@
+.list-product {
+  box-sizing: border-box;
+  width: min(100% - 32px, 1200px);
+  margin: 40px auto;
+  padding: 20px;
+  border-radius: 16px;
+  font-family: 'Poppins', sans-serif;
+}
+
+.list-product h1 {
+  font-size: 24px;
+  font-weight: 600;
+  margin-bottom: 25px;
+  text-align: center;
+  color: #222;
+}
+
+/* Header Row */
+.listproduct-format-main {
+  display: grid;
+  grid-template-columns: 80px minmax(180px, 1fr) 100px 100px 100px 150px;
+  align-items: center;
+  font-weight: 600;
+  font-size: 15px;
+  color: #444;
+  padding: 12px 15px;
+  background: #f5f5f5;
+  border-radius: 10px;
+}
+
+/* Product Row */
+.listproduct-format {
+  background: #fff;
+  font-weight: 400;
+  font-size: 14px;
+  margin-top: 10px;
+  /* transition: all 0.2s ease-in-out; */
+}
+
+.listproduct-format:hover {
+  background: #93e0c9b3;
+  /* transform: scale(1.01); */
+}
+
+.listproduct-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.listproduct-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #d5dbe3;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.listproduct-remove {
+  color: #b42318;
+}
+
+.listproduct-edit {
+  color: #344054;
+}
+
+.listproduct-error {
+  margin: 12px 0;
+  color: #b42318;
+}
+
+.listproduct-message {
+  padding: 24px 12px;
+  color: #666;
+  text-align: center;
+}
+
+.listproduct-modal-backdrop {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 45%);
+}
+
+.listproduct-edit-form {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 520px);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 24px;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.listproduct-edit-form h2 {
+  margin: 0;
+}
+
+.listproduct-edit-form label {
+  display: grid;
+  gap: 6px;
+  color: #444;
+  font-size: 14px;
+}
+
+.listproduct-edit-form input,
+.listproduct-edit-form select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid #cbd0d8;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.listproduct-edit-prices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.listproduct-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.listproduct-edit-actions button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #d5dbe3;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.listproduct-edit-actions button[type='submit'] {
+  border-color: #3157c8;
+  background: #3157c8;
+  color: #fff;
+}
+
+.listproduct-edit-actions button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+/* Product image */
+.listproduct-icon {
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+/* Remove (cross) icon */
+.cart-remove-icon {
+  color: #e63946;
+  cursor: pointer;
+  font-size: 18px;
+  transition: color 0.2s ease;
+}
+
+.cart-remove-icon:hover {
+  color: #ff0000;
+}
+
+/* Divider line */
+.listproduct-allproduct hr {
+  margin: 15px 0;
+  border: 0;
+  height: 1px;
+  background: #e0e0e0;
+}
+.listproduct-allproduct {
+  max-height: 70vh; /* prevents huge scrolls */
+  overflow-y: auto; /* enables vertical scroll only inside product list */
+  margin-top: 10px;
+  padding-right: 5px; /* avoids content cut-off by scrollbar */
+  scrollbar-width: thin; /* Firefox */
+  scrollbar-color: #bbb #f9f9f9;
+}
+
+/* Optional: custom scrollbar for Chrome/Edge */
+.listproduct-allproduct::-webkit-scrollbar {
+  width: 6px;
+}
+.listproduct-allproduct::-webkit-scrollbar-thumb {
+  background-color: #bbb;
+  border-radius: 10px;
+}
+.listproduct-allproduct::-webkit-scrollbar-thumb:hover {
+  background-color: #888;
+}
+
+/* Responsive design */
+@media (max-width: 900px) {
+  .listproduct-format-main {
+    grid-template-columns: 60px minmax(130px, 1fr) 75px 75px 75px 125px;
+    font-size: 13px;
+  }
+
+  .listproduct-icon {
+    width: 50px;
+    height: 50px;
+  }
+}
+
+@media (max-width: 600px) {
+  .listproduct-format-main {
+    grid-template-columns: 1fr 1fr;
+    grid-row-gap: 10px;
+    text-align: left;
+  }
+
+  .listproduct-format-main p {
+    font-size: 13px;
+  }
+
+  .listproduct-actions {
+    grid-column: 1 / -1;
+  }
+
+  .cart-remove-icon {
+    font-size: 16px;
+  }
+}
+
+/* 500 */
+@media (max-width: 500px) {
+  .list-product {
+    width: 95%;
+    padding: 10px;
+    margin-top: 10px;
+  }
+
+  .list-product h1 {
+    font-size: 18px;
+    text-align: center;
+    margin-bottom: 15px;
+  }
+
+  /* Hide table-like header row */
+  .listproduct-format-main:first-of-type {
+    display: none;
+  }
+
+  /* Product card layout */
+  .listproduct-format {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #fff;
+    padding: 10px 15px;
+    margin-bottom: 12px;
+    border-radius: 14px;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .listproduct-actions {
+    margin-left: 8px;
+  }
+
+  .listproduct-format:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+  }
+
+  /* Scrollable product list */
+  .listproduct-allproduct {
+    max-height: 65vh;
+    overflow-y: auto;
+    padding-right: 6px;
+    scrollbar-width: thin; /* Firefox */
+    scrollbar-color: #c1c1c1 #f5f5f5;
+  }
+
+  /* Chrome, Edge, and Safari scrollbar style */
+  .listproduct-allproduct::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .listproduct-allproduct::-webkit-scrollbar-track {
+    background: #f5f5f5;
+    border-radius: 10px;
+  }
+
+  .listproduct-allproduct::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #bbb, #888);
+    border-radius: 10px;
+    border: 1px solid #eaeaea;
+  }
+
+  .listproduct-allproduct::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #999, #666);
+  }
+
+  /* Image */
+  .listproduct-icon {
+    width: 65px;
+    height: 65px;
+    object-fit: cover;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+
+  /* Info section */
+  .listproduct-info {
+    flex: 1;
+    margin-left: 12px;
+  }
+
+  .listproduct-info p {
+    margin: 3px 0;
+    font-size: 13px;
+    color: #333;
+    line-height: 1.4;
+  }
+
+  .listproduct-info p:first-child {
+    font-weight: 600;
+    color: #222;
+  }
+
+  /* Remove icon */
+  .cart-remove-icon {
+    color: #e63946;
+    font-size: 18px;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: color 0.2s, transform 0.2s;
+  }
+
+  .cart-remove-icon:hover {
+    color: #ff0000;
+    transform: scale(1.1);
+  }
+}
+
+@media (max-width: 600px) {
+  .list-product {
+    width: calc(100% - 24px);
+    padding: 12px 0;
+    margin: 16px auto;
+  }
+
+  .list-product h1 {
+    margin-bottom: 16px;
+    font-size: 1.25rem;
+    text-align: left;
+  }
+
+  .list-product > .listproduct-format-main {
+    display: none;
+  }
+
+  .listproduct-allproduct {
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+  }
+
+  .listproduct-format {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 8px 12px;
+    align-items: center;
+    padding: 14px;
+    border: 1px solid #e7eaf0;
+    border-radius: 12px;
+    background: #fff;
+  }
+
+  .listproduct-icon {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    width: 56px;
+    height: 64px;
+  }
+
+  .listproduct-format p {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 0.88rem;
+  }
+
+  .listproduct-format p::before {
+    display: block;
+    margin-bottom: 2px;
+    color: #7b8493;
+    content: attr(data-label);
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .listproduct-format p:nth-of-type(1) {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 0.98rem;
+    font-weight: 600;
+  }
+
+  .listproduct-format p:nth-of-type(2),
+  .listproduct-format p:nth-of-type(3),
+  .listproduct-format p:nth-of-type(4) {
+    grid-column: 1 / -1;
+  }
+
+  .listproduct-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    margin: 4px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid #edf0f4;
+  }
+
+  .listproduct-actions button {
+    min-height: 40px;
+  }
+}

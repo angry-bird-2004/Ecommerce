@@ -1,0 +1,46 @@
+import {
+  decreaseCartItem,
+  getCartAmount,
+  getCartItemCount,
+  makeCartKey,
+  normalizeCart,
+  parseCartKey,
+  removeCartItem,
+} from './cart';
+
+test('normalizes invalid cart quantities without changing valid entries', () => {
+  expect(normalizeCart({ '12_M': 2, '13_S': 0, '14_L': -1, invalid: '4' })).toEqual({ '12_M': 2 });
+});
+
+test('calculates cart quantity and total while ignoring deleted products', () => {
+  const cart = { '12_M': 2, '13_S': 1 };
+  const products = [
+    { id: 12, new_price: 1500 },
+    { id: 13, new_price: 800 },
+  ];
+
+  expect(getCartItemCount(cart)).toBe(3);
+  expect(getCartAmount(cart, products)).toBe(3800);
+  expect(getCartAmount(cart, [])).toBe(0);
+});
+
+test('removes a whole item regardless of its quantity', () => {
+  expect(removeCartItem({ '12_M': 4, '13_S': 1 }, '12_M')).toEqual({ '13_S': 1 });
+});
+
+test('decreases a quantity and removes the item when it reaches zero', () => {
+  expect(decreaseCartItem({ '12_M': 3 }, '12_M')).toEqual({ '12_M': 2 });
+  expect(decreaseCartItem({ '12_M': 1 }, '12_M')).toEqual({});
+});
+
+test('ignores malformed quantities in cart totals', () => {
+  expect(getCartItemCount({ '12_M': 2, '13_S': '4' })).toBe(2);
+  expect(getCartAmount({ '12_M': 2, '13_S': '4' }, [{ id: 12, new_price: 1500 }])).toBe(3000);
+});
+
+test('cart keys preserve flexible option labels', () => {
+  const key = makeCartKey(12, '128 GB_blue');
+  expect(parseCartKey(key)).toEqual({ productId: 12, option: '128 GB_blue' });
+  expect(parseCartKey('12_M')).toEqual({ productId: 12, option: 'M' });
+  expect(parseCartKey('bad_key')).toBeNull();
+});

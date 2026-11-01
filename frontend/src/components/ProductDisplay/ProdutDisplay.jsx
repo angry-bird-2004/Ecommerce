@@ -1,0 +1,168 @@
+import React, { useContext, useEffect, useMemo, useState } from 'react'
+import './ProdutDisplay.css'
+import star_icon from '../Frontend_Assets/star_icon.png'
+import star_dull_icon from '../Frontend_Assets/star_dull_icon.png'
+import { ShopContext } from '../../context/ShopContext'
+import { toast } from 'react-toastify';
+import { getProductOptions } from '../../utils/catalog';
+
+const ProdutDisplay = (props) => {
+    const { product } = props;
+    const { addToCart } = useContext(ShopContext);
+    const [selectedOption, setSelectedOption] = useState('');
+    const [addingToCart, setAddingToCart] = useState(false);
+    const options = useMemo(() => getProductOptions(product), [product]);
+    const hasSelectableOptions = (product.variants?.length || 0) > 0 ||
+        (product.sizes?.length || 0) > 0;
+    const images = Array.isArray(product.images) && product.images.length
+        ? product.images.filter((image) => typeof image === 'string' && image)
+        : [product.image];
+    const primaryImage = images[0] || product.image;
+    const [activeImage, setActiveImage] = useState(primaryImage);
+
+    useEffect(() => {
+        setActiveImage(primaryImage);
+    }, [product.id, primaryImage]);
+
+    useEffect(() => {
+        setSelectedOption(hasSelectableOptions
+            ? options.length === 1 ? options[0].label : ''
+            : 'default');
+    }, [hasSelectableOptions, options, product.id]);
+
+    const handleAddToCart = async () => {
+        if (hasSelectableOptions && !selectedOption) {
+            toast.warning('Please select an available option');
+            return;
+        }
+
+        setAddingToCart(true);
+        
+        try {
+            await addToCart(product.id, selectedOption);
+            toast.success(`${product.name} added to your cart`);
+        } catch (error) {
+            toast.error(error.message || 'Could not add this product to your cart');
+        } finally {
+            setAddingToCart(false);
+        }
+    };
+
+    const inquiryOnly = product.purchase_mode === 'inquiry';
+    const hasStock = hasSelectableOptions
+        ? options.length > 0 && options.some((option) => option.stock === undefined || option.stock > 0)
+        : product.stock === undefined || product.stock > 0;
+
+    return (
+        <div className='ProdutDisplay'>
+            <div className="ProdutDisplay-left">
+                <div className="ProdutDisplay-imglist">
+                    {images.map((image, index) => (
+                        <button
+                            type="button"
+                            key={`${image}-${index}`}
+                            className={activeImage === image ? 'active' : ''}
+                            onClick={() => setActiveImage(image)}
+                            aria-label={`Show product picture ${index + 1}`}
+                            aria-pressed={activeImage === image}
+                        >
+                            <img loading="lazy" decoding="async" src={image} alt={`${product.name} ${index + 1}`} />
+                        </button>
+                    ))}
+                </div>
+                <div className="ProdutDisplay-img">
+                    <img loading="eager" fetchPriority="high" className='ProdutDisplay-main-img' src={activeImage} alt={product.name} />
+                </div>
+            </div>
+            <div className="ProdutDisplay-right">
+                <h1>{product.name}</h1>
+                <div className="ProdutDisplay-right-star">
+                    <img src={star_icon} alt="star" />
+                    <img src={star_icon} alt="star" />
+                    <img src={star_icon} alt="star" />
+                    <img src={star_icon} alt="star" />
+                    <img src={star_dull_icon} alt="dull star" />
+                    <p>(122)</p>
+                </div>
+                <div className="productdisplay_right-prices">
+                    {Number(product.old_price) > Number(product.new_price) && (
+                        <div className="productdisplay_right-price-old">PKR {product.old_price}</div>
+                    )}
+                    <div className="productdisplay_right-price-new">PKR {product.new_price}</div>
+                </div>
+                <div className="productdisplay_right-description">
+                    {product.description || 'Contact us for more information about this product.'}
+                </div>
+
+                {product.specifications?.length > 0 && (
+                    <dl className="product-specifications">
+                        {product.specifications.map((specification, index) => (
+                            <div key={`${specification.name}-${index}`}>
+                                <dt>{specification.name}</dt>
+                                <dd>{specification.value}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                )}
+
+                {hasSelectableOptions && (
+                    <div className="productdisplay_right-size">
+                        <h2>{product.variants?.length ? 'Choose an option' : 'Select size'}</h2>
+                        <div className="productdisplay_right-size-options">
+                            {options.map((option) => (
+                                <button
+                                    type="button"
+                                    key={option.label}
+                                    className={`size-option ${selectedOption === option.label ? 'size-selected' : ''}`}
+                                    onClick={() => setSelectedOption(option.label)}
+                                    aria-pressed={selectedOption === option.label}
+                                >
+                                    {option.label}
+                                </button>
+                            ))}
+                        </div>
+                        {!options.length && (
+                            <p className="size-warning">This product is currently out of stock.</p>
+                        )}
+                        {options.length > 1 && !selectedOption && (
+                            <p className="size-warning">Choose an available option to continue.</p>
+                        )}
+                    </div>
+                )}
+
+                {inquiryOnly ? (
+                    <a
+                        className="add-to-cart-btn product-inquiry-btn"
+                        href={`mailto:saifibr2004@gmail.com?subject=${encodeURIComponent(`Inquiry about ${product.name}`)}`}
+                    >
+                        Contact us about this item
+                    </a>
+                ) : (
+                    <button
+                        onClick={handleAddToCart}
+                        disabled={addingToCart || !hasStock || (hasSelectableOptions && !selectedOption)}
+                        className={`add-to-cart-btn ${addingToCart ? 'adding' : ''} ${!hasStock ? 'disabled' : ''}`}
+                    >
+                        {addingToCart ? (
+                            <>
+                                <span className="loading-spinner"></span>
+                                Adding...
+                            </>
+                        ) : hasStock ? (
+                            'ADD TO CART'
+                        ) : (
+                            'OUT OF STOCK'
+                        )}
+                    </button>
+                )}
+
+                <p className="producr-display-right-category">
+                    <span>Category :</span> {product.category_name || product.category}
+                    {product.subcategory && ` / ${product.subcategory_name || product.subcategory}`}
+                </p>
+            </div>
+        </div>
+    )
+}
+
+export default ProdutDisplay;

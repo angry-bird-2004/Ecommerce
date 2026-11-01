@@ -1,0 +1,1461 @@
+const path = require('path');
+const crypto = require('crypto');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
+
+const port = process.env.PORT || 4000;
+const express = require('express');
+const app = express();
+const mongoose = require('mongoose');
+const jwt = require('jsonwebtoken');
+const multer = require('multer');
+const cors = require('cors');
+const { decreaseCartItem, removeCartItem } = require('./cart-utils');
+const { buildOrderSnapshot } = require('./order-utils');
+const { encodeCartKey, normalizeProductOptions, parseCartKey } = require('./catalog-utils');
+
+const JWT_SECRET = process.env.JWT_SECRET || 'secret_ecom';
+const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
+const MONGODB_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
+const MONGODB_NAME = process.env.MONGO_DB_NAME || 'ecommerce';
+if (!MONGODB_URI) {
+  throw new Error('Missing MongoDB connection string. Set MONGO_URI in backend/.env.');
+}   
+
+const allowedOrigins = new Set([
+  ...[FRONTEND_URL, process.env.ADMIN_URL]
+    .filter(Boolean)
+    .flatMap((origins) => origins.split(',').map((origin) => origin.trim())),
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]);
+
+app.use(express.json());
+app.use(cors({
+  origin: [...allowedOrigins],
+  credentials: true,
+}));
+
+mongoose.set('bufferCommands', false);
+mongoose
+  .connect(MONGODB_URI, { dbName: MONGODB_NAME, serverSelectionTimeoutMS: 5000 })
+  .then(() => console.log(`MongoDB connected successfully to ${mongoose.connection.name}`))
+  .catch((error) => console.error('MongoDB connection error:', error));
+
+app.get('/', (req, res) => {
+  res.json({ success: true, message: 'Express App is Running' });
+});
+
+app.get('/health', (req, res) => {
+  const databaseConnected = mongoose.connection.readyState === 1;
+  res.status(databaseConnected ? 200 : 503).json({
+    success: databaseConnected,
+    server: 'running',
+    database: databaseConnected ? 'connected' : 'disconnected',
+  });
+});
+  
+const uploadDirectory = path.join(__dirname, 'upload', 'images');
+const storage = multer.diskStorage({
+  destination: uploadDirectory,
+  filename: (req, file, cb) => {
+    return cb(null, `${file.fieldname}__${Date.now()}_${crypto.randomUUID()}${path.extname(file.originalname)}`);
+  },
+});
+
+const MAX_PRODUCT_IMAGES = 10;
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const upload = multer({
+  storage,
+  limits: { files: MAX_PRODUCT_IMAGES, fileSize: MAX_IMAGE_SIZE },
+  fileFilter: (req, file, cb) => {
+    if (!file.mimetype.startsWith('image/')) {
+      return cb(new Error('Choose image files only'));
+    }
+    cb(null, true);
+  },
+});
+const handleProductUpload = (req, res, next) => {
+  upload.array('product', MAX_PRODUCT_IMAGES)(req, res, (error) => {
+    if (error) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    next();
+  });
+};
+app.use('/images', express.static(uploadDirectory));
+app.post('/upload', handleProductUpload, (req, res) => {
+  if (!req.files?.length) {
+    return res.status(400).json({ success: false, message: 'Choose at least one product image' });
+  }
+
+  res.json({
+    success: true,
+    image_urls: req.files.map((file) => `${req.protocol}://${req.get('host')}/images/${file.filename}`),
+    image_url: `${req.protocol}://${req.get('host')}/images/${req.files[0].filename}`,
+  });
+});
+
+app.use((req, res, next) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({
+      success: false,
+      message: 'The database is currently unavailable. Please try again shortly.',
+    });
+  }
+
+  next();
+});
+
+// Enhanced Product Schema with sizes
+const Product = mongoose.model("Product", {
+  id: {
+    type: Number,
+    required: true,
+  },
+  name: {
+    type: String,
+    required: true,
+  },
+  image: {
+    type: String,
+    required: true,
+  },
+  images: {
+    type: [String],
+    default: [],
+  },
+  description: {
+    type: String,
+    default: '',
+    maxlength: 4000,
+  },
+  specifications: [{
+    name: String,
+    value: String,
+  }],
+  variants: [{
+    label: String,
+    stock: Number,
+  }],
+  stock: {
+    type: Number,
+    default: 0,
+  },
+  category: {
+    type: String,
+    required: true,
+  },
+  subcategory: {
+    type: String,
+    default: '',
+  },
+  new_price: {
+    type: Number,
+    required: true,
+  },
+  old_price: {
+    type: Number,
+    required: true,
+  },
+  sizes: [{
+    size: String,
+    stock: Number
+  }],
+  date: {
+    type: Date,
+    default: Date.now,
+  },
+  available: {
+    type: Boolean,
+    default: true,
+  },
+})
+
+const Category = mongoose.model('Category', new mongoose.Schema({
+  name: { type: String, required: true, trim: true, maxlength: 80 },
+  slug: { type: String, required: true, unique: true },
+  purchaseMode: { type: String, enum: ['checkout', 'inquiry'], default: 'checkout' },
+  subcategories: [{
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    slug: { type: String, required: true },
+  }],
+}));
+const Configuration = mongoose.model('Configuration', {
+  key: { type: String, required: true, unique: true },
+  value: mongoose.Schema.Types.Mixed,
+});
+
+const defaultCategories = [
+  { name: 'Women', slug: 'women' },
+  { name: 'Men', slug: 'men' },
+  { name: 'Kids', slug: 'kids' },
+];
+
+const createSlug = (value) => value
+  .trim()
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-|-$/g, '');
+
+const formatCategory = (category) => ({
+  id: category._id.toString(),
+  name: category.name,
+  slug: category.slug,
+  purchaseMode: category.purchaseMode || 'checkout',
+  subcategories: category.subcategories.map((subcategory) => ({
+    id: subcategory._id.toString(),
+    name: subcategory.name,
+    slug: subcategory.slug,
+  })),
+});
+
+const ensureDefaultCategories = async () => {
+  if (await Configuration.exists({ key: 'defaultCategoriesInitialized' })) return;
+
+  await Promise.all(defaultCategories.map(({ name, slug }) =>
+    Category.updateOne({ slug }, { $setOnInsert: { name, slug } }, { upsert: true })
+  ));
+  await Configuration.updateOne(
+    { key: 'defaultCategoriesInitialized' },
+    { $set: { value: true } },
+    { upsert: true }
+  );
+};
+
+app.get('/categories', async (req, res) => {
+  try {
+    await ensureDefaultCategories();
+    const categories = await Category.find({}).sort({ name: 1 });
+    res.json({ success: true, categories: categories.map(formatCategory) });
+  } catch (error) {
+    console.error('Error fetching categories:', error);
+    res.status(500).json({ success: false, message: 'Could not load categories' });
+  }
+});
+
+app.post('/categories', async (req, res) => {
+  try {
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const purchaseMode = req.body.purchaseMode || 'checkout';
+    const slug = createSlug(name);
+    if (!name || name.length > 80 || !slug) {
+      return res.status(400).json({ success: false, message: 'Enter a category name up to 80 characters' });
+    }
+    if (!['checkout', 'inquiry'].includes(purchaseMode)) {
+      return res.status(400).json({ success: false, message: 'Choose a valid purchase mode' });
+    }
+
+    const category = await Category.create({ name, slug, purchaseMode });
+    res.status(201).json({ success: true, category: formatCategory(category) });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ success: false, message: 'A category with that name already exists' });
+    }
+    console.error('Error creating category:', error);
+    res.status(500).json({ success: false, message: 'Could not create category' });
+  }
+});
+
+app.put('/categories/:id', async (req, res) => {
+  try {
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const purchaseMode = req.body.purchaseMode;
+    if (!mongoose.isValidObjectId(req.params.id) || !name || name.length > 80 ||
+        (purchaseMode !== undefined && !['checkout', 'inquiry'].includes(purchaseMode))) {
+      return res.status(400).json({ success: false, message: 'Enter a valid category name up to 80 characters' });
+    }
+
+    const otherCategories = await Category.find({ _id: { $ne: req.params.id } }).select('name').lean();
+    if (otherCategories.some((category) => category.name.toLowerCase() === name.toLowerCase())) {
+      return res.status(409).json({ success: false, message: 'A category with that name already exists' });
+    }
+
+    const updates = { name };
+    if (purchaseMode !== undefined) updates.purchaseMode = purchaseMode;
+    const category = await Category.findByIdAndUpdate(
+      req.params.id,
+      updates,
+      { new: true, runValidators: true }
+    );
+    if (!category) {
+      return res.status(404).json({ success: false, message: 'Category not found' });
+    }
+    res.json({ success: true, category: formatCategory(category) });
+  } catch (error) {
+    console.error('Error updating category:', error);
+    res.status(500).json({ success: false, message: 'Could not update category' });
+  }
+});
+
+app.delete('/categories/:id', async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'A valid category ID is required' });
+    }
+
+    const category = await Category.findById(req.params.id);
+    if (!category) {
+      return res.status(404).json({ success: false, message: 'Category not found' });
+    }
+    if (await Product.exists({ category: category.slug })) {
+      return res.status(409).json({
+        success: false,
+        message: "Move or remove this category's products before deleting it",
+      });
+    }
+
+    await category.deleteOne();
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Error deleting category:', error);
+    res.status(500).json({ success: false, message: 'Could not delete category' });
+  }
+});
+
+app.post('/categories/:id/subcategories', async (req, res) => {
+  try {
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const slug = createSlug(name);
+    if (!mongoose.isValidObjectId(req.params.id) || !name || name.length > 80 || !slug) {
+      return res.status(400).json({ success: false, message: 'Enter a subcategory name up to 80 characters' });
+    }
+
+    const category = await Category.findById(req.params.id);
+    if (!category) {
+      return res.status(404).json({ success: false, message: 'Category not found' });
+    }
+    if (category.subcategories.some((subcategory) => subcategory.slug === slug)) {
+      return res.status(409).json({ success: false, message: 'That subcategory already exists' });
+    }
+
+    category.subcategories.push({ name, slug });
+    await category.save();
+    res.status(201).json({ success: true, category: formatCategory(category) });
+  } catch (error) {
+    console.error('Error creating subcategory:', error);
+    res.status(500).json({ success: false, message: 'Could not create subcategory' });
+  }
+});
+
+app.put('/categories/:id/subcategories/:subcategoryId', async (req, res) => {
+  try {
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    if (!mongoose.isValidObjectId(req.params.id) ||
+        !mongoose.isValidObjectId(req.params.subcategoryId) || !name || name.length > 80) {
+      return res.status(400).json({ success: false, message: 'Enter a valid subcategory name' });
+    }
+
+    const category = await Category.findById(req.params.id);
+    const subcategory = category?.subcategories.id(req.params.subcategoryId);
+    if (!subcategory) {
+      return res.status(404).json({ success: false, message: 'Subcategory not found' });
+    }
+    if (category.subcategories.some((entry) =>
+      entry._id.toString() !== subcategory.id && entry.name.toLowerCase() === name.toLowerCase()
+    )) {
+      return res.status(409).json({ success: false, message: 'That subcategory already exists' });
+    }
+    subcategory.name = name;
+    await category.save();
+    res.json({ success: true, category: formatCategory(category) });
+  } catch (error) {
+    console.error('Error updating subcategory:', error);
+    res.status(500).json({ success: false, message: 'Could not update subcategory' });
+  }
+});
+
+app.delete('/categories/:id/subcategories/:subcategoryId', async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id) ||
+        !mongoose.isValidObjectId(req.params.subcategoryId)) {
+      return res.status(400).json({ success: false, message: 'A valid subcategory ID is required' });
+    }
+
+    const category = await Category.findById(req.params.id);
+    const subcategory = category?.subcategories.id(req.params.subcategoryId);
+    if (!subcategory) {
+      return res.status(404).json({ success: false, message: 'Subcategory not found' });
+    }
+    if (await Product.exists({ category: category.slug, subcategory: subcategory.slug })) {
+      return res.status(409).json({
+        success: false,
+        message: "Move or remove this subcategory's products before deleting it",
+      });
+    }
+
+    subcategory.deleteOne();
+    await category.save();
+    res.json({ success: true, category: formatCategory(category) });
+  } catch (error) {
+    console.error('Error deleting subcategory:', error);
+    res.status(500).json({ success: false, message: 'Could not delete subcategory' });
+  }
+});
+
+app.post('/addproduct', async (req, res) => {
+  try {
+    const { name, category, subcategory } = req.body;
+    const newPrice = Number(req.body.new_price);
+    const oldPrice = req.body.old_price === '' || req.body.old_price === undefined
+      ? newPrice
+      : Number(req.body.old_price);
+    const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
+    const images = Array.isArray(req.body.images) ? req.body.images : [req.body.image].filter(Boolean);
+    const selectedCategory = await Category.findOne({ slug: category });
+    const selectedSubcategory = selectedCategory?.subcategories.find((entry) => entry.slug === subcategory);
+    let productOptions;
+
+    try {
+      productOptions = normalizeProductOptions({
+        stock: req.body.stock === undefined ? 0 : Number(req.body.stock),
+        variants: req.body.variants || [],
+        specifications: req.body.specifications || [],
+      });
+    } catch (error) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+
+    if (!name?.trim() || !images.length || images.length > MAX_PRODUCT_IMAGES ||
+        images.some((image) => typeof image !== 'string' || !image.trim()) ||
+        !selectedCategory || (subcategory && !selectedSubcategory) ||
+        description.length > 4000 ||
+        !Number.isFinite(newPrice) || newPrice < 0 ||
+        !Number.isFinite(oldPrice) || oldPrice < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter a product name, category, up to 10 images, and valid prices',
+      });
+    }
+    if (newPrice > oldPrice) {
+      return res.status(400).json({ success: false, message: 'Sale price cannot exceed regular price' });
+    }
+
+    const latestProduct = await Product.findOne({}).sort({ id: -1 }).select('id').lean();
+
+    const newProduct = new Product({
+      id: (latestProduct?.id || 0) + 1,
+      name: name.trim(),
+      image: images[0].trim(),
+      images: images.map((image) => image.trim()),
+      description,
+      ...productOptions,
+      category,
+      subcategory: subcategory || '',
+      new_price: newPrice,
+      old_price: oldPrice,
+    });
+
+    await newProduct.save();
+
+    res.json({
+      success: true,
+      product: newProduct,
+    });
+  } catch (error) {
+    console.error(" Error adding product:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// API for deleting product
+app.post('/removeproduct', async (req, res) => {
+  try {
+    const id = Number(req.body.id);
+    if (!Number.isInteger(id) || id < 1) {
+      return res.status(400).json({ success: false, message: 'A valid product ID is required' });
+    }
+
+    const product = await Product.findOneAndDelete({ id });
+    if (!product) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+
+    res.json({
+      success: true,
+      name: product.name
+    });
+  } catch (error) {
+    console.error(" Error removing product:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.put('/updateproduct/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { name, category, subcategory } = req.body;
+    const newPrice = Number(req.body.new_price);
+    const oldPrice = Number(req.body.old_price);
+    const selectedCategory = await Category.findOne({ slug: category });
+    const selectedSubcategory = selectedCategory?.subcategories.find((entry) => entry.slug === subcategory);
+    const existingProduct = await Product.findOne({ id });
+    const images = req.body.images === undefined
+      ? existingProduct?.images?.length ? existingProduct.images : [req.body.image || existingProduct?.image]
+      : req.body.images;
+
+    if (!Number.isInteger(id) || id < 1 || !name?.trim() || !Array.isArray(images) ||
+        !images.length || images.length > MAX_PRODUCT_IMAGES ||
+        images.some((image) => typeof image !== 'string' || !image.trim()) ||
+        !selectedCategory || (subcategory && !selectedSubcategory) ||
+        !Number.isFinite(newPrice) || newPrice < 0 ||
+        !Number.isFinite(oldPrice) || oldPrice < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter a valid product name, up to 10 images, category, and non-negative prices',
+      });
+    }
+    if (newPrice > oldPrice) {
+      return res.status(400).json({ success: false, message: 'Sale price cannot exceed regular price' });
+    }
+
+    if (!existingProduct) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+
+    existingProduct.name = name.trim();
+    existingProduct.image = images[0].trim();
+    existingProduct.images = images.map((image) => image.trim());
+    existingProduct.category = category;
+    existingProduct.subcategory = subcategory || '';
+    existingProduct.new_price = newPrice;
+    existingProduct.old_price = oldPrice;
+    if (req.body.description !== undefined) {
+      if (typeof req.body.description !== 'string' || req.body.description.length > 4000) {
+        return res.status(400).json({ success: false, message: 'Product description must be 4000 characters or fewer' });
+      }
+      existingProduct.description = req.body.description.trim();
+    }
+    if (req.body.stock !== undefined || req.body.variants !== undefined ||
+        req.body.specifications !== undefined) {
+      try {
+        const productOptions = normalizeProductOptions({
+          stock: req.body.stock === undefined ? existingProduct.stock || 0 : Number(req.body.stock),
+          variants: req.body.variants === undefined ? existingProduct.variants || [] : req.body.variants,
+          specifications: req.body.specifications === undefined
+            ? existingProduct.specifications || []
+            : req.body.specifications,
+        });
+        Object.assign(existingProduct, productOptions);
+      } catch (error) {
+        return res.status(400).json({ success: false, message: error.message });
+      }
+    }
+    const product = await existingProduct.save();
+
+    res.json({ success: true, product });
+  } catch (error) {
+    console.error('Error updating product:', error);
+    res.status(500).json({ success: false, message: 'Could not update product' });
+  }
+});
+
+// API for getting all products
+app.get('/allproducts', async (req, res) => {
+  try {
+    const products = await Product.find({}).lean();
+    const categorySlugs = [...new Set(products.map((product) => product.category).filter(Boolean))];
+    const categories = await Category.find({ slug: { $in: categorySlugs } }).lean();
+    const categoryMap = new Map(categories.map((category) => [category.slug, category]));
+    const productsWithCategoryNames = products.map((product) => {
+      const category = categoryMap.get(product.category);
+      return {
+        ...product,
+        category_name: category?.name || product.category,
+        purchase_mode: category?.purchaseMode || 'checkout',
+        subcategory_name: category?.subcategories.find((subcategory) =>
+          subcategory.slug === product.subcategory
+        )?.name || product.subcategory || '',
+      };
+    });
+    console.log("All Products Fetched");
+    res.send(productsWithCategoryNames);
+  } catch (error) {
+    console.error(" Error fetching products:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+})
+
+const User = mongoose.model('User', {
+  name: {
+    type: String,
+    required: true,
+  },
+  email: {
+    type: String,
+    required: true,
+    unique: true,
+  },
+  password: {
+    type: String,
+    required: true,
+  },
+  cartData: {
+    type: Object,
+    default: {}
+  },
+  date: {
+    type: Date,
+    default: Date.now,
+  },
+});
+
+// Order Schema
+const Order = mongoose.model("Order", {
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  name: String,
+  phone: String,
+  address: String,
+  city: String,
+  paymentMethod: String,
+  stripeSessionId: String,
+  stripePaymentIntentId: String,
+  cardInfo: {
+    cardHolder: String,
+    cardNumber: String,
+    expiryDate: String,
+    cvc: String
+  },
+  products: [
+    {
+      productId: Number,
+      name: String,
+      price: Number,
+      quantity: Number,
+      image: String,
+      variant: String,
+      size: String
+    }
+  ],
+  totalPrice: Number,
+  status: { type: String, default: "Pending" },
+  date: { type: Date, default: Date.now },
+});
+
+const getOrderSnapshot = async (cartData) => {
+  const productIds = [...new Set(Object.keys(cartData || {})
+    .map((key) => parseCartKey(key)?.productId)
+    .filter((id) => id !== undefined))];
+  const products = await Product.find({ id: { $in: productIds } }).lean();
+  const categorySlugs = [...new Set(products.map((product) => product.category).filter(Boolean))];
+  const categories = await Category.find({ slug: { $in: categorySlugs } }).select('slug purchaseMode').lean();
+  const purchaseModes = new Map(categories.map((category) => [category.slug, category.purchaseMode]));
+  products.forEach((product) => {
+    product.purchaseMode = purchaseModes.get(product.category) || 'checkout';
+  });
+  return buildOrderSnapshot(cartData, products);
+};
+
+// Signup API
+app.post('/signup', async (req, res) => {
+  console.log("Incoming body:", req.body);
+  try {
+    const { username, email, password } = req.body;
+
+    if (!username || !email || !password) {
+      return res.status(400).json({ success: false, error: "All fields are required" });
+    }
+
+    const trimmedEmail = email.trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(trimmedEmail)) {
+      return res.status(400).json({ success: false, error: "Invalid email format" });
+    }
+
+    const check = await User.findOne({ email: trimmedEmail });
+    if (check) {
+      return res.status(400).json({ success: false, error: "Email already exists" });
+    }
+
+    // Create default cart data safely
+    let cart = {};
+    for (let i = 0; i < 300; i++) {
+      cart[i] = 0;
+    }
+
+    const user = new User({
+      name: username,
+      email: trimmedEmail,
+      password,
+      cartData: cart,
+    });
+
+    await user.save();
+
+    const data = { user: { id: user.id } };
+    const token = jwt.sign(data, JWT_SECRET);
+
+    res.json({ success: true, token });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(400).json({ success: false, error: "Email already exists" });
+    }
+    console.error("Signup error:", error);
+    if (mongoose.connection.readyState !== 1 ||
+        error.name === 'MongoServerSelectionError' ||
+        error.name === 'MongoNetworkError') {
+      return res.status(503).json({
+        success: false,
+        error: "Account creation is temporarily unavailable because the database connection failed. Please try again shortly.",
+      });
+    }
+    res.status(500).json({ success: false, error: "Server error" });
+  }
+});
+
+// Login API
+app.post("/login", async (req, res) => {
+  try {
+    const user = await User.findOne({ email: req.body.email });
+
+    if (!user) {
+      return res.status(400).json({ success: false, error: "Wrong Email" });
+    }
+
+    if (req.body.password !== user.password) {
+      return res.status(400).json({ success: false, error: "Wrong Password" });
+    }
+
+    const data = { user: { id: user.id } };
+    const token = jwt.sign(data, JWT_SECRET);
+    res.json({ success: true, token });
+  } catch (error) {
+    console.error("Login error:", error);
+    res.status(500).json({ success: false, error: "Server error" });
+  }
+});
+
+// New collections API
+app.get('/newcollections', async (req, res) => {
+  try {
+    let products = await Product.find({});
+    let newcollection = products.slice(-8);
+    console.log(" NewCollection fetched");
+    res.send(newcollection);
+  } catch (error) {
+    console.error(" Error fetching new collection:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Return products across all categories for the storefront's featured section.
+app.get('/popularinwomen', async (req, res) => {
+  try {
+    const products = await Product.find({ available: { $ne: false } }).sort({ date: -1 }).limit(4);
+    res.send(products);
+  } catch (error) {
+    console.error("Error fetching featured products:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+})
+
+// Middleware
+const fetchUser = async (req, res, next) => {
+  const token = req.header('auth-token');
+  if (!token) {
+    return res.status(401).send({ errors: "Please authenticate using a valid token" });
+  }
+  try {
+    const data = jwt.verify(token, JWT_SECRET);
+    req.user = data.user;
+    next();
+  } catch (error) {
+    res.status(401).send({ errors: "Please authenticate using a valid token" });
+  }
+};
+
+app.post('/mergecart', fetchUser, async (req, res) => {
+  try {
+    const guestCart = req.body.cartItems;
+    if (!guestCart || typeof guestCart !== 'object' || Array.isArray(guestCart)) {
+      return res.status(400).json({ success: false, message: 'Cart items must be an object' });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const cart = { ...(user.cartData || {}) };
+
+    for (const [cartKey, quantity] of Object.entries(guestCart)) {
+      if (!parseCartKey(cartKey) || !Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+        return res.status(400).json({ success: false, message: 'Cart contains an invalid item or quantity' });
+      }
+
+      cart[cartKey] = (Number(cart[cartKey]) || 0) + quantity;
+    }
+
+    user.cartData = cart;
+    await user.save();
+
+    res.json({ success: true, cart });
+  } catch (error) {
+    console.error('Error merging cart:', error);
+    res.status(500).json({ success: false, message: 'Could not sync your cart' });
+  }
+});
+
+// API to get user orders
+app.get("/myorders", fetchUser, async (req, res) => {
+  try {
+    const orders = await Order.find({
+      userId: req.user.id,
+      status: { $ne: "Cancelled" }
+    }).sort({ date: -1 });
+
+    res.json({ success: true, orders });
+  } catch (err) {
+    console.error(" Error fetching orders:", err);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// Order cancel
+app.put('/cancelorder/:id', fetchUser, async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    if (order.userId.toString() !== req.user.id) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    if (!['Pending', 'Confirmed'].includes(order.status)) {
+      return res.status(400).json({ error: 'Order cannot be cancelled now' });
+    }
+
+    order.status = 'Cancelled';
+    await order.save();
+
+    res.json({ message: 'Order cancelled successfully', order });
+  } catch (error) {
+    console.error(' Error cancelling order:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Add to cart API with optional product variants.
+app.post('/addtocart', fetchUser, async (req, res) => {
+  try {
+    const { itemId, quantity = 1 } = req.body;
+    const option = req.body.variant ?? req.body.size ?? 'M';
+
+    if (!Number.isInteger(Number(itemId)) || Number(itemId) < 1 ||
+        typeof option !== 'string' || !option.trim() || option.length > 80 ||
+        !Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+      return res.status(400).json({ success: false, message: 'Invalid product, option, or quantity' });
+    }
+
+    const product = await Product.findOne({ id: itemId });
+    if (!product || product.available === false) {
+      return res.status(404).json({ success: false, message: "Product not found" });
+    }
+    const category = await Category.findOne({ slug: product.category }).select('purchaseMode').lean();
+    if (category?.purchaseMode === 'inquiry') {
+      return res.status(409).json({ success: false, message: 'This product requires an inquiry before purchase' });
+    }
+
+    let userData = await User.findOne({ _id: req.user.id });
+    if (!userData) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    const cartKey = encodeCartKey(Number(itemId), option);
+    const newQuantity = (Number(userData.cartData?.[cartKey]) || 0) + quantity;
+    const variant = product.variants?.find((entry) => entry.label === option);
+    const size = product.sizes?.find((entry) =>
+      (typeof entry === 'string' ? entry : entry.size) === option
+    );
+    const stock = variant
+      ? variant.stock
+      : size
+        ? (typeof size === 'string' ? undefined : size.stock)
+        : !product.variants?.length && !product.sizes?.length && option === 'default'
+          ? product.stock
+          : undefined;
+    const optionExists = Boolean(variant || size) ||
+      (!product.variants?.length && !product.sizes?.length && option === 'default');
+    if (!optionExists) {
+      return res.status(400).json({ success: false, message: 'That product option is not available' });
+    }
+    if (Number.isFinite(stock) && newQuantity > stock) {
+      return res.status(409).json({
+        success: false,
+        message: stock > 0 ? `Only ${stock} available for ${option}` : `${option} is out of stock`,
+      });
+    }
+
+    userData.cartData = { ...(userData.cartData || {}), [cartKey]: newQuantity };
+    await userData.save();
+
+    res.json({ 
+      success: true, 
+      message: "Added to cart",
+      cartKey: cartKey,
+      quantity: newQuantity
+    });
+
+  } catch (error) {
+    console.error(" Error adding to cart:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Remove an item and all of its quantity from the cart.
+app.post('/removefromcart', fetchUser, async (req, res) => {
+  try {
+    const { itemId } = req.body;
+    const option = req.body.variant ?? req.body.size ?? 'M';
+    if (!Number.isInteger(Number(itemId)) || Number(itemId) < 1 ||
+        typeof option !== 'string' || !option.trim() || option.length > 80) {
+      return res.status(400).json({ success: false, message: 'Invalid product or option' });
+    }
+
+    const cartKey = encodeCartKey(Number(itemId), option);
+    let userData = await User.findOne({ _id: req.user.id });
+    if (!userData) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    if (userData.cartData && Object.hasOwn(userData.cartData, cartKey)) {
+      userData.cartData = removeCartItem(userData.cartData, cartKey);
+      await userData.save();
+    }
+
+    res.json({ success: true, message: "Item removed from cart" });
+  } catch (error) {
+    console.error(" Error removing from cart:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.post('/decreasecart', fetchUser, async (req, res) => {
+  try {
+    const { itemId } = req.body;
+    const option = req.body.variant ?? req.body.size ?? 'M';
+    if (!Number.isInteger(Number(itemId)) || Number(itemId) < 1 ||
+        typeof option !== 'string' || !option.trim() || option.length > 80) {
+      return res.status(400).json({ success: false, message: 'Invalid product or option' });
+    }
+
+    const cartKey = encodeCartKey(Number(itemId), option);
+    const userData = await User.findById(req.user.id);
+    if (!userData) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    if (userData.cartData && typeof userData.cartData[cartKey] === 'number') {
+      userData.cartData = decreaseCartItem(userData.cartData, cartKey);
+      await userData.save();
+    }
+
+    res.json({ success: true, message: 'Cart quantity updated' });
+  } catch (error) {
+    console.error('Error decreasing cart quantity:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Get cart data API
+app.post('/getcart', fetchUser, async (req, res) => {
+  try {
+    let userData = await User.findOne({ _id: req.user.id });
+    if (!userData) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    if (!userData.cartData) {
+      userData.cartData = {};
+    }
+
+    res.json(userData.cartData);
+  } catch (error) {
+    console.error(" Error getting cart:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.post('/clearcart', fetchUser, async (req, res) => {
+  try {
+    await User.findByIdAndUpdate(req.user.id, { cartData: {} }, { new: true });
+    res.json({ success: true, message: 'Cart cleared successfully' });
+  } catch (error) {
+    console.error(" Error clearing cart:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Place Order API for COD
+app.post("/placeorder", fetchUser, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const user = await User.findById(userId);
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    const { products: orderProducts, totalPrice } = await getOrderSnapshot(user.cartData);
+
+    const { name, phone, address, city, paymentMethod, cardHolder, cardNumber, expiryDate, cvc } = req.body;
+
+    if (!name?.trim() || !phone?.trim() || !address?.trim() || !city?.trim() || paymentMethod !== 'cod') {
+      return res.status(400).json({
+        success: false,
+        message: "Valid customer details are required for cash-on-delivery orders",
+      });
+    }
+
+    const newOrder = new Order({
+      userId,
+      name: name.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
+      city: city.trim(),
+      paymentMethod: 'cod',
+      products: orderProducts,
+      totalPrice,
+      status: "Confirmed",
+    });
+
+    await newOrder.save();
+    await User.findByIdAndUpdate(userId, { cartData: {} });
+
+    console.log("Order placed successfully:", newOrder._id);
+
+    res.json({
+      success: true,
+      message: "COD order placed successfully",
+      orderId: newOrder._id,
+    });
+  } catch (error) {
+    console.error(" Error placing order:", error);
+    res.status(error.status || 500).json({
+      success: false,
+      message: error.status ? error.message : "Internal Server Error",
+    });
+  }
+});
+
+// Stripe Integration
+const Stripe = require("stripe");
+const stripe = process.env.STRIPE_SECRET_KEY
+  ? new Stripe(process.env.STRIPE_SECRET_KEY)
+  : null;
+
+// Create Payment Intent for on-page payment
+app.post("/create-payment-intent", fetchUser, async (req, res) => {
+  try {
+    if (!stripe) {
+      return res.status(503).json({
+        success: false,
+        message: 'Card payments are not configured on this server',
+      });
+    }
+
+    const userId = req.user.id;
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    const { totalPrice } = await getOrderSnapshot(user.cartData);
+    const amountInMinorUnits = Math.round(totalPrice * 100);
+    if (amountInMinorUnits < 50) {
+      return res.status(400).json({ success: false, message: "Order total is below the card-payment minimum" });
+    }
+
+    const { name, phone, address, city } = req.body.orderData || {};
+    if (!name?.trim() || !phone?.trim() || !address?.trim() || !city?.trim()) {
+      return res.status(400).json({ success: false, message: "Valid customer details are required" });
+    }
+
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount: amountInMinorUnits,
+      currency: 'pkr',
+      automatic_payment_methods: {
+        enabled: true,
+      },
+      metadata: {
+        userId: userId,
+        customerName: name.trim(),
+        customerPhone: phone.trim(),
+      },
+    });
+
+    console.log("💰 Payment intent created:", paymentIntent.id);
+
+    res.json({
+      success: true,
+      clientSecret: paymentIntent.client_secret,
+      paymentIntentId: paymentIntent.id
+    });
+
+  } catch (error) {
+    console.error(" Payment intent error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to create payment intent",
+      error: error.message
+    });
+  }
+});
+
+// Confirm Payment and Create Order
+app.post("/confirm-payment", fetchUser, async (req, res) => {
+  try {
+    if (!stripe) {
+      return res.status(503).json({
+        success: false,
+        message: 'Card payments are not configured on this server',
+      });
+    }
+
+    const { paymentIntentId, orderData } = req.body;
+    const userId = req.user.id;
+    if (typeof paymentIntentId !== 'string' || !paymentIntentId) {
+      return res.status(400).json({ success: false, message: 'A valid payment reference is required' });
+    }
+
+    const existingOrder = await Order.findOne({ stripePaymentIntentId: paymentIntentId, userId });
+    if (existingOrder) {
+      return res.json({
+        success: true,
+        message: 'Payment was already confirmed',
+        orderId: existingOrder._id,
+        order: existingOrder,
+      });
+    }
+
+    const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+
+    if (paymentIntent.status !== 'succeeded') {
+      return res.status(400).json({
+        success: false,
+        message: "Payment not completed"
+      });
+    }
+
+    if (paymentIntent.metadata.userId !== userId) {
+      return res.status(403).json({ success: false, message: 'Payment does not belong to this account' });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    const { products: orderProducts, totalPrice } = await getOrderSnapshot(user.cartData);
+    const expectedAmount = Math.round(totalPrice * 100);
+    if (paymentIntent.amount_received !== expectedAmount || paymentIntent.currency !== 'pkr') {
+      return res.status(409).json({
+        success: false,
+        message: 'Paid amount does not match the current order total',
+      });
+    }
+
+    const { name, phone, address, city } = orderData || {};
+    if (!name?.trim() || !phone?.trim() || !address?.trim() || !city?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "All required fields must be filled"
+      });
+    }
+
+    // Create order
+    const newOrder = new Order({
+      userId,
+      name: name.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
+      city: city.trim(),
+      paymentMethod: "card",
+      stripePaymentIntentId: paymentIntentId,
+      products: orderProducts,
+      totalPrice,
+      status: "Confirmed",
+    });
+
+    await newOrder.save();
+
+    // Clear user's cart
+    await User.findByIdAndUpdate(userId, { cartData: {} });
+
+    console.log(" Stripe payment confirmed and order created:", newOrder._id);
+
+    res.json({
+      success: true,
+      message: "Payment successful! Order placed.",
+      orderId: newOrder._id,
+      order: newOrder
+    });
+
+  } catch (error) {
+    console.error(" Payment confirmation error:", error);
+    res.status(error.status || 500).json({
+      success: false,
+      message: error.status ? error.message : "Failed to confirm payment",
+    });
+  }
+});
+
+// Create Stripe Checkout Session (for redirect flow - keeping for reference)
+app.post("/create-checkout-session", fetchUser, async (req, res) => {
+  try {
+    if (!stripe) {
+      return res.status(503).json({
+        success: false,
+        message: 'Card payments are not configured on this server',
+      });
+    }
+
+    const userId = req.user.id;
+    const user = await User.findById(userId);
+    const { name, phone, address, city } = req.body;
+    
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    const { products: orderProducts, totalPrice } = await getOrderSnapshot(user.cartData || {});
+    const line_items = orderProducts.map((item) => {
+      const optionLabel = item.variant || item.size;
+      return {
+        price_data: {
+          currency: 'pkr',
+          product_data: {
+            name: optionLabel ? `${item.name} (${optionLabel})` : item.name,
+            images: [item.image],
+          },
+          unit_amount: Math.round(item.price * 100),
+        },
+        quantity: item.quantity,
+      };
+    });
+
+    const tempOrder = new Order({
+      userId,
+      name: name || user.name,
+      phone: phone || "Not provided",
+      address: address || "Online Payment",
+      city: city || "Online Payment",
+      paymentMethod: "Stripe",
+      products: orderProducts,
+      totalPrice: totalPrice,
+      status: "Payment Pending"
+    });
+
+    await tempOrder.save();
+
+    const session = await stripe.checkout.sessions.create({
+      payment_method_types: ["card"],
+      line_items,
+      mode: "payment",
+      success_url: `http://localhost:3000/success?session_id={CHECKOUT_SESSION_ID}&order_id=${tempOrder._id}`,
+      cancel_url: "http://localhost:3000/cancel",
+      metadata: {
+        userId: userId.toString(),
+        orderId: tempOrder._id.toString(),
+        customerName: name || user.name,
+        customerPhone: phone || "Not provided",
+        customerAddress: address || "Online Payment",
+        customerCity: city || "Online Payment"
+      },
+      customer_email: user.email,
+    });
+
+    // Update order with session ID
+    tempOrder.stripeSessionId = session.id;
+    await tempOrder.save();
+
+    console.log(" Temporary order created:", tempOrder._id);
+
+    res.json({ 
+      success: true, 
+      sessionId: session.id,
+      url: session.url
+    });
+
+  } catch (error) {
+    console.error("Stripe error:", error);
+    res.status(error.status || 500).json({
+      success: false, 
+      message: error.status ? error.message : 'Stripe session creation failed',
+    });
+  }
+});
+
+// Verify Payment and Update Order (for redirect flow)
+app.post("/verify-payment", fetchUser, async (req, res) => {
+  try {
+    if (!stripe) {
+      return res.status(503).json({
+        success: false,
+        message: 'Card payments are not configured on this server',
+      });
+    }
+
+    const { sessionId } = req.body;
+    const userId = req.user.id;
+
+    // Retrieve session from Stripe
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+
+    if (session.payment_status === "paid") {
+      // Find temporary order
+      const order = await Order.findOne({ stripeSessionId: sessionId, userId: userId });
+
+      if (!order) {
+        return res.status(404).json({ success: false, message: "Order not found" });
+      }
+
+      // Update order status
+      order.status = "Confirmed";
+      await order.save();
+
+      // Clear user's cart (ensure consistency)
+      const user = await User.findById(userId);
+      if (user) {
+        user.cartData = {}; // empty the cart
+        await user.save();
+        console.log(" Cart cleared for user:", userId);
+      } else {
+        console.warn(" User not found when clearing cart:", userId);
+      }
+
+      console.log(" Payment verified and order confirmed:", order._id);
+      return res.json({
+        success: true,
+        message: "Payment verified successfully. Cart cleared.",
+        order,
+      });
+    } else {
+      return res.status(400).json({ success: false, message: "Payment not completed" });
+    }
+  } catch (error) {
+    console.error(" Payment verification error:", error);
+    return res.status(500).json({ success: false, message: "Payment verification failed" });
+  }
+});
+
+// Get order by ID
+app.get("/order/:id", fetchUser, async (req, res) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, userId: req.user.id });
+    
+    if (!order) {
+      return res.status(404).json({ success: false, message: "Order not found" });
+    }
+
+    res.json({ success: true, order });
+  } catch (error) {
+    console.error("Error fetching order:", error);
+    res.status(500).json({ success: false, message: "Error fetching order" });
+  }
+});
+
+// Get all orders (Admin only)
+app.get("/allorders", async (req, res) => {
+  try {
+    const orders = await Order.find({})
+      .sort({ date: -1 }); // Latest first
+
+    console.log(" All orders fetched for admin");
+    res.json(orders);
+  } catch (error) {
+    console.error(" Error fetching all orders:", error);
+    res.status(500).json({ 
+      success: false, 
+      message: "Failed to fetch orders",
+      error: error.message 
+    });
+  }
+});
+
+// Update order status (Admin only)
+app.put("/admin/update-order-status/:orderId", async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { status } = req.body;
+
+    console.log(`🔄 Updating order ${orderId} to status: ${status}`);
+
+    // Validate status
+    const validStatuses = ["Pending", "Confirmed", "Processing", "Shipped", "Delivered", "Cancelled"];
+    if (!validStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid status"
+      });
+    }
+
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found"
+      });
+    }
+
+    // Update order status
+    order.status = status;
+    await order.save();
+
+    console.log(` Order ${orderId} status updated to: ${status}`);
+
+    res.json({
+      success: true,
+      message: `Order status updated to ${status}`,
+      order: order
+    });
+
+  } catch (error) {
+    console.error(" Error updating order status:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to update order status",
+      error: error.message
+    });
+  }
+});
+
+// Get order details for admin
+app.get("/admin/order/:orderId", async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    
+    const order = await Order.findById(orderId);
+    
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found"
+      });
+    }
+
+    res.json({
+      success: true,
+      order: order
+    });
+
+  } catch (error) {
+    console.error(" Error fetching order details:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch order details",
+      error: error.message
+    });
+  }
+});
+
+
+app.listen(port, (error) => {
+  if (!error) {
+    console.log("Server is Running on port " + port);
+  } else {
+    console.log(" Error: " + error);
+  }
+});

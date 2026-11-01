@@ -1,0 +1,215 @@
+.offers{
+    width: 65%;
+    height: 60vh;
+    display: flex;
+    margin: auto;
+    padding: 0px 140px;
+    margin-top: 20px;
+    margin-bottom: 150px;
+    background: linear-gradient(180deg,  #fde1ff 0%, #e1ffea7c 60%);
+}
+.offers-left{
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+.offers-left h1{
+    font-size: 50px;
+    font-weight: 600;
+    color: #333;
+}
+.offers-left p{
+    font-size: 24px;
+    color: #333333;
+    font-weight: 600;
+}
+.offers-left button{
+    width: 282px;
+    height: 70px;
+    border: none;
+    border-radius: 35px;
+    background: #4b97ce;
+    color: white;
+    font-size: 22px;
+    font-weight: 600;
+    margin-top: 30px;
+    cursor: pointer;
+}
+.offers-right{
+    flex: 1;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    padding-top: 48px;
+}
+.offers-right img{
+    width: 55%;
+    /* height: auto; */
+}
+/* media  */
+@media(max-width:1280px){
+    .offers{
+        padding: 0px 80px;
+        margin-bottom: 120px;
+    }.offers-left h1{
+        font-size: 40px;
+    }
+    .offers-left p{
+        font-size: 18px;
+    }
+    .offers-left img{
+        width: 300px;
+    }
+    .offers-left button{
+        width: 200px;
+        height: 50px;
+        font-size: 18px;
+    }
+    .offers-right{
+        padding-top: 30px;
+    }
+}
+@media(max-width:1024px){
+    .offers{
+        padding: 0px 60px;
+        margin-bottom: 80px;
+        height: 40vh;
+    }.offers-left h1{
+        font-size: 30px;
+    }
+    .offers-left p{
+        font-size: 16px;
+    }
+    .offers-left img{
+        width: 200px;
+    }
+    .offers-left button{
+        width: 160px;
+        height: 40px;
+        font-size: 16px;
+    }
+    .offers-right{
+        padding-top: 10px;
+    }
+}
+@media(max-width:800px){
+    .offers{
+         margin-bottom: 60px;
+    }.offers-left h1{
+        font-size: 23px;
+    }
+    .offers-left p{
+        font-size: 14px;
+    }
+    .offers-left img{
+        width: 180px;
+    }
+    .offers-left button{
+        width: 140px;
+        height: 30px;
+        font-size: 12px;
+    }
+    
+}
+@media(max-width:500px){
+    .offers{
+        height: 24vh;
+         margin-bottom: 50px;
+    }.offers-left h1{
+        font-size: 16px;
+    }
+    .offers-left p{
+        font-size: 10px;
+    }
+    .offers-left img{
+        width: 120px;
+    }
+    .offers-left button{
+        width: 120px;
+        height: 25px;
+        font-size: 10px;
+        margin-top: 12px;
+    }
+    
+}
+
+.offers {
+    box-sizing: border-box;
+    width: min(1120px, calc(100% - var(--page-gutter) * 2));
+    min-height: 360px;
+    height: auto;
+    gap: clamp(20px, 4vw, 56px);
+    margin: 0 auto var(--section-space);
+    padding: clamp(28px, 6vw, 72px);
+    border-radius: var(--surface-radius);
+}
+
+.offers-left h1 {
+    font-size: clamp(1.7rem, 3.5vw, 2.8rem);
+    line-height: 1.15;
+}
+
+.offers-left p {
+    margin-top: 12px;
+    font-size: clamp(1rem, 1.6vw, 1.25rem);
+    line-height: 1.5;
+}
+
+.offers-left button {
+    width: fit-content;
+    min-height: 50px;
+    height: auto;
+    margin-top: 24px;
+    padding: 12px 24px;
+    font-size: 1rem;
+}
+
+.offers-right {
+    padding: 0;
+}
+
+.offers-right img {
+    width: min(100%, 340px);
+    max-height: 340px;
+    object-fit: contain;
+}
+
+@media (max-width: 800px) {
+    .offers {
+        min-height: 280px;
+        margin-bottom: 48px;
+        padding: 28px;
+    }
+}
+
+@media (max-width: 500px) {
+    .offers {
+        width: calc(100% - var(--page-gutter) * 2);
+        min-height: 0;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+        margin-bottom: 40px;
+        padding: 24px;
+    }
+
+    .offers-left h1 {
+        font-size: 1.5rem;
+    }
+
+    .offers-left p {
+        font-size: 0.95rem;
+    }
+
+    .offers-right {
+        align-self: center;
+        justify-content: center;
+        width: 100%;
+    }
+
+    .offers-right img {
+        width: min(65%, 220px);
+        max-height: 210px;
+    }
+}

@@ -1,0 +1,68 @@
+.item {
+  width: 100%;
+  min-width: 0;
+  color: var(--text-color, #1d2433);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.item img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--surface-color, #fff);
+}
+
+.item p {
+  margin: 8px 0 0;
+  line-height: 1.4;
+}
+
+.item-prices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+
+.item-price-new {
+  color: var(--text-color, #374151);
+  font-size: clamp(1rem, 1.5vw, 1.25rem);
+  font-weight: 700;
+}
+
+.item-price-old {
+  color: #9ca3af;
+  font-size: 0.92rem;
+  font-weight: 500;
+  text-decoration: line-through;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .item:hover {
+    transform: translateY(-3px);
+    cursor: pointer;
+  }
+}
+
+@media (max-width: 500px) {
+  .item img {
+    border-radius: 9px;
+  }
+
+  .item p {
+    margin-top: 6px;
+    font-size: 0.86rem;
+  }
+
+  .item-price-old {
+    font-size: 0.8rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item {
+    transition: none;
+  }
+}
