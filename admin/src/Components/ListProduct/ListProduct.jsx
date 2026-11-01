@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import './ListProduct.css';
 import { ImCross } from 'react-icons/im';
 import { FiEdit2 } from 'react-icons/fi';
-import { apiUrl } from '../../api';
+import { adminFetch, apiUrl } from '../../api';
 
 const readResponse = async (response) => {
   const data = await response.json();
@@ -56,7 +56,7 @@ const ListProduct = () => {
     if (!window.confirm('Remove this product?')) return;
 
     try {
-      const response = await fetch(apiUrl('/removeproduct'), {
+      const response = await adminFetch('/removeproduct', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
@@ -76,7 +76,7 @@ const ListProduct = () => {
     setSaving(true);
     setError('');
     try {
-      const response = await fetch(apiUrl(`/updateproduct/${editingProduct.id}`), {
+      const response = await adminFetch(`/updateproduct/${editingProduct.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

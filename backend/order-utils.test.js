@@ -54,7 +54,7 @@ test('rejects empty or malformed cart entries', () => {
 });
 
 test('rejects deleted products and insufficient size stock', () => {
-  assert.throws(() => buildOrderSnapshot({ '9_M': 1 }, products), /no longer available/);
+  assert.throws(() => buildOrderSnapshot({ '999_M': 1 }, products), /no longer available/);
   assert.throws(() => buildOrderSnapshot({ '8_M': 4 }, products), /Not enough stock/);
 });
 

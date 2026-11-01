@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import axios from "axios";
 import "./Adminorder.css";
 import { CiSearch } from "react-icons/ci";
-import { apiUrl } from "../api";
+import { adminAuthHeaders, apiUrl } from "../api";
 
 const Adminorder = () => {
   const [orders, setOrders] = useState([]);
@@ -17,7 +17,7 @@ const Adminorder = () => {
   const fetchOrders = async () => {
     try {
       setLoading(true);
-      const res = await axios.get(apiUrl("/allorders"));
+      const res = await axios.get(apiUrl("/allorders"), { headers: adminAuthHeaders() });
       console.log("Orders fetched:", res.data);
       setOrders(res.data);
     } catch (err) {
@@ -39,7 +39,8 @@ const Adminorder = () => {
 
       const res = await axios.put(
         apiUrl(`/admin/update-order-status/${orderId}`),
-        { status: newStatus }
+        { status: newStatus },
+        { headers: adminAuthHeaders() }
       );
 
       if (res.data.success) {
@@ -72,7 +73,7 @@ const Adminorder = () => {
   // View order details
   const viewOrderDetails = async (orderId) => {
     try {
-      const res = await axios.get(apiUrl(`/admin/order/${orderId}`));
+      const res = await axios.get(apiUrl(`/admin/order/${orderId}`), { headers: adminAuthHeaders() });
       if (res.data.success) {
         setSelectedOrder(res.data.order);
         setShowOrderModal(true);

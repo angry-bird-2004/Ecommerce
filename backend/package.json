@@ -10,6 +10,7 @@
   "license": "ISC",
   "dependencies": {
     "@stripe/stripe-js": "^8.2.0",
+    "@vercel/blob": "^2.8.2",
     "axios": "^1.12.2",
     "bcryptjs": "^3.0.2",
     "cors": "^2.8.5",
@@ -19,7 +20,9 @@
     "mongoose": "^8.19.1",
     "multer": "^2.0.2",
     "node-fetch": "^3.3.2",
-    "safepay": "^0.0.2",
     "stripe": "^19.1.0"
+  },
+  "overrides": {
+    "zod": "^4.6.6"
   }
 }

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { apiUrl } from '../../api';
+import { adminFetch } from '../../api';
 import './CategoryManager.css';
 
 const request = async (path, options = {}) => {
-  const response = await fetch(apiUrl(path), {
+  const response = await adminFetch(path, {
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     ...options,
   });

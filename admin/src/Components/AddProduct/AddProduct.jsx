@@ -4,9 +4,9 @@ import './AddProduct.css';
 import upload_area from '../../assets/upload_area.svg';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import { apiUrl } from '../../api';
+import { adminFetch, apiUrl } from '../../api';
 
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const MAX_IMAGE_SIZE = 4 * 1024 * 1024;
 const MAX_IMAGES = 10;
 
 const AddProduct = () => {
@@ -85,7 +85,7 @@ const AddProduct = () => {
       return;
     }
     if (selectedFiles.some((file) => file.size > MAX_IMAGE_SIZE)) {
-      toast.error('Each image must be 5 MB or smaller');
+      toast.error('Each image must be 4 MB or smaller');
       return;
     }
     setImages((current) => [...current, ...selectedFiles]);
@@ -134,20 +134,24 @@ const AddProduct = () => {
 
     setSubmitting(true);
     try {
-      const uploadForm = new FormData();
-      images.forEach((image) => uploadForm.append('product', image));
-      const uploadResponse = await fetch(apiUrl('/upload'), {
-        method: 'POST',
-        headers: { Accept: 'application/json' },
-        body: uploadForm,
-      });
-      const uploadData = await uploadResponse.json();
-      if (!uploadResponse.ok || !uploadData.success ||
-          !Array.isArray(uploadData.image_urls) || uploadData.image_urls.length !== images.length) {
-        throw new Error(uploadData.message || 'Image upload failed');
+      const imageUrls = [];
+      for (const image of images) {
+        const uploadForm = new FormData();
+        uploadForm.append('product', image);
+        const uploadResponse = await adminFetch('/upload', {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: uploadForm,
+        });
+        const uploadData = await uploadResponse.json();
+        if (!uploadResponse.ok || !uploadData.success ||
+            !Array.isArray(uploadData.image_urls) || uploadData.image_urls.length !== 1) {
+          throw new Error(uploadData.message || 'Image upload failed');
+        }
+        imageUrls.push(uploadData.image_urls[0]);
       }
 
-      const response = await fetch(apiUrl('/addproduct'), {
+      const response = await adminFetch('/addproduct', {
         method: 'POST',
         headers: {
           Accept: 'application/json',
@@ -166,7 +170,7 @@ const AddProduct = () => {
             name: name.trim(),
             value: value.trim(),
           })),
-          images: uploadData.image_urls,
+          images: imageUrls,
         }),
       });
       const data = await response.json();

@@ -6,6 +6,7 @@ const port = process.env.PORT || 4000;
 const express = require('express');
 const app = express();
 const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const cors = require('cors');
@@ -13,22 +14,79 @@ const { decreaseCartItem, removeCartItem } = require('./cart-utils');
 const { buildOrderSnapshot } = require('./order-utils');
 const { encodeCartKey, normalizeProductOptions, parseCartKey } = require('./catalog-utils');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'secret_ecom';
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
+const JWT_SECRET = process.env.JWT_SECRET;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET must be set to a random secret of at least 32 characters.');
+}
+const FRONTEND_URL = process.env.FRONTEND_URL || (
+  process.env.NODE_ENV === 'production'
+    ? 'https://ecomfrontend-rho.vercel.app'
+    : 'http://localhost:3000'
+);
+const ADMIN_URL = process.env.ADMIN_URL || (
+  process.env.NODE_ENV === 'production'
+    ? 'https://ecomadmin-one.vercel.app'
+    : 'http://localhost:5173'
+);
 const MONGODB_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 const MONGODB_NAME = process.env.MONGO_DB_NAME || 'ecommerce';
 if (!MONGODB_URI) {
   throw new Error('Missing MongoDB connection string. Set MONGO_URI in backend/.env.');
-}   
+}
+
+let databaseConnectionPromise;
+const connectToDatabase = () => {
+  if (mongoose.connection.readyState === 1) {
+    return Promise.resolve();
+  }
+  if (databaseConnectionPromise) {
+    return databaseConnectionPromise;
+  }
+
+  databaseConnectionPromise = mongoose
+    .connect(MONGODB_URI, { dbName: MONGODB_NAME, serverSelectionTimeoutMS: 10000 })
+    .then(() => console.log(`MongoDB connected successfully to ${mongoose.connection.name}`))
+    .finally(() => {
+      databaseConnectionPromise = null;
+    });
+
+  return databaseConnectionPromise;
+};
+
+const fetchAdmin = (req, res, next) => {
+  const token = req.header('auth-token');
+  if (!token) {
+    return res.status(401).json({ success: false, message: 'Admin authentication is required.' });
+  }
+
+  try {
+    const data = jwt.verify(token, JWT_SECRET);
+    if (data.admin !== true) {
+      return res.status(403).json({ success: false, message: 'Admin access is required.' });
+    }
+    next();
+  } catch {
+    res.status(401).json({ success: false, message: 'Admin authentication is required.' });
+  }
+};
 
 const allowedOrigins = new Set([
-  ...[FRONTEND_URL, process.env.ADMIN_URL]
+  ...[FRONTEND_URL, ADMIN_URL]
     .filter(Boolean)
-    .flatMap((origins) => origins.split(',').map((origin) => origin.trim())),
+    .flatMap((origins) => origins.split(',').map((origin) => new URL(origin.trim()).origin)),
   'http://localhost:5173',
   'http://127.0.0.1:5173',
 ]);
 
+app.use((req, res, next) => {
+  if (req.url === '/api') {
+    req.url = '/';
+  } else if (req.url.startsWith('/api/')) {
+    req.url = req.url.slice(4);
+  }
+  next();
+});
 app.use(express.json());
 app.use(cors({
   origin: [...allowedOrigins],
@@ -36,37 +94,48 @@ app.use(cors({
 }));
 
 mongoose.set('bufferCommands', false);
-mongoose
-  .connect(MONGODB_URI, { dbName: MONGODB_NAME, serverSelectionTimeoutMS: 5000 })
-  .then(() => console.log(`MongoDB connected successfully to ${mongoose.connection.name}`))
-  .catch((error) => console.error('MongoDB connection error:', error));
 
 app.get('/', (req, res) => {
   res.json({ success: true, message: 'Express App is Running' });
 });
 
-app.get('/health', (req, res) => {
-  const databaseConnected = mongoose.connection.readyState === 1;
-  res.status(databaseConnected ? 200 : 503).json({
-    success: databaseConnected,
-    server: 'running',
-    database: databaseConnected ? 'connected' : 'disconnected',
-  });
+app.get('/health', async (req, res) => {
+  try {
+    await connectToDatabase();
+    res.json({ success: true, server: 'running', database: 'connected' });
+  } catch (error) {
+    console.error('MongoDB health check failed:', error.message);
+    res.status(503).json({ success: false, server: 'running', database: 'disconnected' });
+  }
 });
-  
-const uploadDirectory = path.join(__dirname, 'upload', 'images');
-const storage = multer.diskStorage({
-  destination: uploadDirectory,
-  filename: (req, file, cb) => {
-    return cb(null, `${file.fieldname}__${Date.now()}_${crypto.randomUUID()}${path.extname(file.originalname)}`);
-  },
+
+app.post('/admin/login', (req, res) => {
+  if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 16) {
+    return res.status(503).json({
+      success: false,
+      message: 'Admin login is not configured on this server.',
+    });
+  }
+
+  const suppliedPassword = typeof req.body?.password === 'string'
+    ? Buffer.from(req.body.password)
+    : Buffer.alloc(0);
+  const expectedPassword = Buffer.from(ADMIN_PASSWORD);
+  if (suppliedPassword.length !== expectedPassword.length ||
+      !crypto.timingSafeEqual(suppliedPassword, expectedPassword)) {
+    return res.status(401).json({ success: false, message: 'Invalid admin password.' });
+  }
+
+  const token = jwt.sign({ admin: true }, JWT_SECRET, { expiresIn: '8h' });
+  res.json({ success: true, token });
 });
 
 const MAX_PRODUCT_IMAGES = 10;
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const MAX_UPLOAD_FILES = 1;
+const MAX_IMAGE_SIZE = 4 * 1024 * 1024;
 const upload = multer({
-  storage,
-  limits: { files: MAX_PRODUCT_IMAGES, fileSize: MAX_IMAGE_SIZE },
+  storage: multer.memoryStorage(),
+  limits: { files: MAX_UPLOAD_FILES, fileSize: MAX_IMAGE_SIZE },
   fileFilter: (req, file, cb) => {
     if (!file.mimetype.startsWith('image/')) {
       return cb(new Error('Choose image files only'));
@@ -75,35 +144,52 @@ const upload = multer({
   },
 });
 const handleProductUpload = (req, res, next) => {
-  upload.array('product', MAX_PRODUCT_IMAGES)(req, res, (error) => {
+  upload.array('product', MAX_UPLOAD_FILES)(req, res, (error) => {
     if (error) {
       return res.status(400).json({ success: false, message: error.message });
     }
     next();
   });
 };
-app.use('/images', express.static(uploadDirectory));
-app.post('/upload', handleProductUpload, (req, res) => {
+app.post('/upload', fetchAdmin, (req, res, next) => {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    return res.status(503).json({
+      success: false,
+      message: 'Image storage is not configured on this server.',
+    });
+  }
+  handleProductUpload(req, res, next);
+}, async (req, res) => {
   if (!req.files?.length) {
     return res.status(400).json({ success: false, message: 'Choose at least one product image' });
   }
 
-  res.json({
-    success: true,
-    image_urls: req.files.map((file) => `${req.protocol}://${req.get('host')}/images/${file.filename}`),
-    image_url: `${req.protocol}://${req.get('host')}/images/${req.files[0].filename}`,
-  });
+  try {
+    const { put } = await import('@vercel/blob');
+    const imageUrls = await Promise.all(req.files.map(async (file) => {
+      const extension = path.extname(file.originalname);
+      const blob = await put(`products/${crypto.randomUUID()}${extension}`, file.buffer, {
+        access: 'public',
+        contentType: file.mimetype,
+      });
+      return blob.url;
+    }));
+
+    res.json({ success: true, image_urls: imageUrls, image_url: imageUrls[0] });
+  } catch (error) {
+    console.error('Product image upload failed:', error.message);
+    res.status(502).json({ success: false, message: 'Could not store product images.' });
+  }
 });
 
 app.use((req, res, next) => {
-  if (mongoose.connection.readyState !== 1) {
-    return res.status(503).json({
+  connectToDatabase().then(() => next()).catch((error) => {
+    console.error('MongoDB request connection failed:', error.message);
+    res.status(503).json({
       success: false,
       message: 'The database is currently unavailable. Please try again shortly.',
     });
-  }
-
-  next();
+  });
 });
 
 // Enhanced Product Schema with sizes
@@ -233,7 +319,7 @@ app.get('/categories', async (req, res) => {
   }
 });
 
-app.post('/categories', async (req, res) => {
+app.post('/categories', fetchAdmin, async (req, res) => {
   try {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
     const purchaseMode = req.body.purchaseMode || 'checkout';
@@ -256,7 +342,7 @@ app.post('/categories', async (req, res) => {
   }
 });
 
-app.put('/categories/:id', async (req, res) => {
+app.put('/categories/:id', fetchAdmin, async (req, res) => {
   try {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
     const purchaseMode = req.body.purchaseMode;
@@ -287,7 +373,7 @@ app.put('/categories/:id', async (req, res) => {
   }
 });
 
-app.delete('/categories/:id', async (req, res) => {
+app.delete('/categories/:id', fetchAdmin, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'A valid category ID is required' });
@@ -312,7 +398,7 @@ app.delete('/categories/:id', async (req, res) => {
   }
 });
 
-app.post('/categories/:id/subcategories', async (req, res) => {
+app.post('/categories/:id/subcategories', fetchAdmin, async (req, res) => {
   try {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
     const slug = createSlug(name);
@@ -337,7 +423,7 @@ app.post('/categories/:id/subcategories', async (req, res) => {
   }
 });
 
-app.put('/categories/:id/subcategories/:subcategoryId', async (req, res) => {
+app.put('/categories/:id/subcategories/:subcategoryId', fetchAdmin, async (req, res) => {
   try {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
     if (!mongoose.isValidObjectId(req.params.id) ||
@@ -364,7 +450,7 @@ app.put('/categories/:id/subcategories/:subcategoryId', async (req, res) => {
   }
 });
 
-app.delete('/categories/:id/subcategories/:subcategoryId', async (req, res) => {
+app.delete('/categories/:id/subcategories/:subcategoryId', fetchAdmin, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id) ||
         !mongoose.isValidObjectId(req.params.subcategoryId)) {
@@ -392,7 +478,7 @@ app.delete('/categories/:id/subcategories/:subcategoryId', async (req, res) => {
   }
 });
 
-app.post('/addproduct', async (req, res) => {
+app.post('/addproduct', fetchAdmin, async (req, res) => {
   try {
     const { name, category, subcategory } = req.body;
     const newPrice = Number(req.body.new_price);
@@ -458,7 +544,7 @@ app.post('/addproduct', async (req, res) => {
 });
 
 // API for deleting product
-app.post('/removeproduct', async (req, res) => {
+app.post('/removeproduct', fetchAdmin, async (req, res) => {
   try {
     const id = Number(req.body.id);
     if (!Number.isInteger(id) || id < 1) {
@@ -480,7 +566,7 @@ app.post('/removeproduct', async (req, res) => {
   }
 });
 
-app.put('/updateproduct/:id', async (req, res) => {
+app.put('/updateproduct/:id', fetchAdmin, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const { name, category, subcategory } = req.body;
@@ -647,11 +733,11 @@ const getOrderSnapshot = async (cartData) => {
 
 // Signup API
 app.post('/signup', async (req, res) => {
-  console.log("Incoming body:", req.body);
   try {
     const { username, email, password } = req.body;
 
-    if (!username || !email || !password) {
+    if (typeof username !== 'string' || typeof email !== 'string' ||
+        typeof password !== 'string' || !username.trim() || !email.trim() || !password) {
       return res.status(400).json({ success: false, error: "All fields are required" });
     }
 
@@ -672,10 +758,11 @@ app.post('/signup', async (req, res) => {
       cart[i] = 0;
     }
 
+    const passwordHash = await bcrypt.hash(password, 12);
     const user = new User({
-      name: username,
+      name: username.trim(),
       email: trimmedEmail,
-      password,
+      password: passwordHash,
       cartData: cart,
     });
 
@@ -705,14 +792,29 @@ app.post('/signup', async (req, res) => {
 // Login API
 app.post("/login", async (req, res) => {
   try {
-    const user = await User.findOne({ email: req.body.email });
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!email || !password) {
+      return res.status(400).json({ success: false, error: "Email and password are required" });
+    }
+
+    const user = await User.findOne({ email });
 
     if (!user) {
       return res.status(400).json({ success: false, error: "Wrong Email" });
     }
 
-    if (req.body.password !== user.password) {
+    const hasPasswordHash = user.password.startsWith('$2');
+    const passwordMatches = hasPasswordHash
+      ? await bcrypt.compare(password, user.password)
+      : password === user.password;
+    if (!passwordMatches) {
       return res.status(400).json({ success: false, error: "Wrong Password" });
+    }
+
+    if (!hasPasswordHash) {
+      user.password = await bcrypt.hash(password, 12);
+      await user.save();
     }
 
     const data = { user: { id: user.id } };
@@ -1254,8 +1356,8 @@ app.post("/create-checkout-session", fetchUser, async (req, res) => {
       payment_method_types: ["card"],
       line_items,
       mode: "payment",
-      success_url: `http://localhost:3000/success?session_id={CHECKOUT_SESSION_ID}&order_id=${tempOrder._id}`,
-      cancel_url: "http://localhost:3000/cancel",
+      success_url: `${FRONTEND_URL.replace(/\/+$/, '')}/success?session_id={CHECKOUT_SESSION_ID}&order_id=${tempOrder._id}`,
+      cancel_url: `${FRONTEND_URL.replace(/\/+$/, '')}/checkout?payment=cancelled`,
       metadata: {
         userId: userId.toString(),
         orderId: tempOrder._id.toString(),
@@ -1358,7 +1460,7 @@ app.get("/order/:id", fetchUser, async (req, res) => {
 });
 
 // Get all orders (Admin only)
-app.get("/allorders", async (req, res) => {
+app.get("/allorders", fetchAdmin, async (req, res) => {
   try {
     const orders = await Order.find({})
       .sort({ date: -1 }); // Latest first
@@ -1376,7 +1478,7 @@ app.get("/allorders", async (req, res) => {
 });
 
 // Update order status (Admin only)
-app.put("/admin/update-order-status/:orderId", async (req, res) => {
+app.put("/admin/update-order-status/:orderId", fetchAdmin, async (req, res) => {
   try {
     const { orderId } = req.params;
     const { status } = req.body;
@@ -1423,7 +1525,7 @@ app.put("/admin/update-order-status/:orderId", async (req, res) => {
 });
 
 // Get order details for admin
-app.get("/admin/order/:orderId", async (req, res) => {
+app.get("/admin/order/:orderId", fetchAdmin, async (req, res) => {
   try {
     const { orderId } = req.params;
     
@@ -1452,10 +1554,10 @@ app.get("/admin/order/:orderId", async (req, res) => {
 });
 
 
-app.listen(port, (error) => {
-  if (!error) {
-    console.log("Server is Running on port " + port);
-  } else {
-    console.log(" Error: " + error);
-  }
-});
+if (require.main === module) {
+  app.listen(port, () => {
+    console.log(`Server is running on port ${port}`);
+  });
+}
+
+module.exports = app;

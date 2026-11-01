@@ -3,8 +3,66 @@
     min-height: 100vh;
     background: #f6f6f6;
 }
+.admin-logout{
+    position: absolute;
+    top: 96px;
+    right: 24px;
+    z-index: 1;
+    padding: 9px 16px;
+    border: 0;
+    border-radius: 5px;
+    background: #ff4141;
+    color: #fff;
+    cursor: pointer;
+}
+.admin-login-container{
+    display: grid;
+    min-height: 70vh;
+    place-items: center;
+    padding: 24px;
+    background: #f6f6f6;
+}
+.admin-login{
+    display: grid;
+    width: min(100%, 380px);
+    gap: 14px;
+    padding: 32px;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 2px 18px #00000012;
+}
+.admin-login h1{
+    margin: 0 0 8px;
+    font-size: 24px;
+}
+.admin-login input{
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+}
+.admin-login button{
+    padding: 12px;
+    border: 0;
+    border-radius: 5px;
+    background: #ff4141;
+    color: #fff;
+    cursor: pointer;
+}
+.admin-login button:disabled{
+    opacity: .65;
+    cursor: wait;
+}
+.admin-login-error{
+    margin: 0;
+    color: #b42318;
+}
 @media(max-width:800px){
     .admin{
         flex-direction: column;
+    }
+    .admin-logout{
+        top: 90px;
+        right: 12px;
     }
 }
