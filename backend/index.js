@@ -75,6 +75,8 @@ const allowedOrigins = new Set([
   ...[FRONTEND_URL, ADMIN_URL]
     .filter(Boolean)
     .flatMap((origins) => origins.split(',').map((origin) => new URL(origin.trim()).origin)),
+  'https://ecomfrontend-rho.vercel.app',
+  'https://ecomadmin-one.vercel.app',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
 ]);
