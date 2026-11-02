@@ -9,7 +9,6 @@ import {
   removeCartItem,
 } from '../utils/cart';
 import { getProductOptions } from '../utils/catalog';
-import fallbackProducts from '../components/Frontend_Assets/all_product';
 export const ShopContext = createContext();
 
 const getDefaultCart = () => {
@@ -58,10 +57,7 @@ const ShopContextProvider = (props) => {
       }
 
       if (data.length === 0) {
-        setAll_Product(fallbackProducts);
-        setProductsError(
-          'Your live inventory is empty. Showing sample products; add products in the admin panel or check that the backend is connected to the expected database.'
-        );
+        setAll_Product([]);
         return;
       }
 
@@ -72,11 +68,11 @@ const ShopContextProvider = (props) => {
         console.error('Error fetching products:', error);
       }
 
-      setAll_Product(fallbackProducts);
+      setAll_Product([]);
       setProductsError(
         timedOut
-          ? 'The product server did not respond in time. Showing sample products; check the database connection and retry.'
-          : 'Live products are temporarily unavailable. Showing sample products; check the server connection and retry.'
+          ? 'The product server did not respond in time. Check the database connection and retry.'
+          : 'Live products are temporarily unavailable. Check the server connection and retry.'
       );
     } finally {
       clearTimeout(timeoutId);
