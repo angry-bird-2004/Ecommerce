@@ -1,5 +1,5 @@
 import React, { useContext, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import './Css/loginsinup.css';
 import { apiUrl } from '../api';
@@ -11,6 +11,7 @@ const LoginSinup = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formData, setFormData] = useState({ username: '', email: '', password: '' });
   const navigate = useNavigate();
+  const location = useLocation();
   const { syncCart } = useContext(ShopContext);
 
   const handleChange = (event) => {
@@ -45,7 +46,12 @@ const LoginSinup = () => {
         console.error('Cart sync error:', error);
         toast.warning(`Signed in, but your cart could not sync: ${error.message}`);
       }
-      navigate('/');
+      const requestedPath = location.state?.from?.pathname || location.state?.from || '/';
+      const destination = typeof requestedPath === 'string' &&
+        requestedPath.startsWith('/') && !requestedPath.startsWith('//')
+        ? requestedPath
+        : '/';
+      navigate(destination, { replace: true });
     } catch (error) {
       console.error(`${state} error:`, error);
       toast.error(error.message || 'Could not connect to the server');

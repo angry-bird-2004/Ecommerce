@@ -39,7 +39,7 @@ const Product = () => {
       )}
       <Breadcrums product={product} />
       <ProdutDisplay product={product} />
-      <Description />
+      <Description product={product} />
       <RelatedProduct product={product} />
     </div>
   );

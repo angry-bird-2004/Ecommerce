@@ -1,4 +1,5 @@
-import React, { useState, useContext } from "react";
+import React, { useEffect, useState, useContext } from "react";
+import { useNavigate } from 'react-router-dom';
 import { ShopContext } from '../../src/context/ShopContext';
 import "./Css/CheckoutPage.css";
 import {loadStripe} from '@stripe/stripe-js';
@@ -166,6 +167,8 @@ const StripeCardForm = ({ checkoutData, totalAmount, onPaymentSuccess, onPayment
 // Main Checkout Component
 const CheckoutPage = () => {
   const { cartItems, getTotalCartAmount, all_products, clearCart } = useContext(ShopContext);
+  const navigate = useNavigate();
+  const isAuthenticated = Boolean(localStorage.getItem('auth-token'));
 
   const [checkoutData, setCheckoutData] = useState({
     name: "",
@@ -181,6 +184,12 @@ const CheckoutPage = () => {
   const [alertMessage, setAlertMessage] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [cardErrors, setCardErrors] = useState({});
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      navigate('/login', { replace: true, state: { from: '/checkout' } });
+    }
+  }, [isAuthenticated, navigate]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -371,6 +380,8 @@ const CheckoutPage = () => {
       </div>
     );
   };
+
+  if (!isAuthenticated) return null;
 
   return (
     <Elements stripe={stripePromise}>

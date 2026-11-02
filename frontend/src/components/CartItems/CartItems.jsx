@@ -174,7 +174,10 @@ const CartItems = () => {
             </div>
           </div>
           <button 
-            onClick={() => navigate("/checkout")}
+            onClick={() => navigate(
+              localStorage.getItem('auth-token') ? '/checkout' : '/login',
+              localStorage.getItem('auth-token') ? undefined : { state: { from: '/checkout' } }
+            )}
             disabled={cartItemsWithDetails.length === 0}
           >
             Proceed To Checkout

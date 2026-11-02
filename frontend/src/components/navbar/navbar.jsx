@@ -50,6 +50,7 @@ const Navbar = ({ theme, onThemeToggle }) => {
   const navLinks = [
     ['shop', 'Shop', '/shop'],
     ['myorders', 'My Orders', '/myorders'],
+    ['settings', 'Settings', '/settings'],
   ];
 
   return (

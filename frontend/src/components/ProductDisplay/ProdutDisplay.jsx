@@ -76,13 +76,19 @@ const ProdutDisplay = (props) => {
             </div>
             <div className="ProdutDisplay-right">
                 <h1>{product.name}</h1>
-                <div className="ProdutDisplay-right-star">
-                    <img src={star_icon} alt="star" />
-                    <img src={star_icon} alt="star" />
-                    <img src={star_icon} alt="star" />
-                    <img src={star_icon} alt="star" />
-                    <img src={star_dull_icon} alt="dull star" />
-                    <p>(122)</p>
+                <div className="ProdutDisplay-right-star" aria-label={product.reviewsCount
+                    ? `${Number(product.averageRating).toFixed(1)} out of 5 from ${product.reviewsCount} reviews`
+                    : 'No reviews yet'}>
+                    {Array.from({ length: 5 }, (_, index) => (
+                        <img
+                            key={index}
+                            src={index < Math.round(Number(product.averageRating) || 0) ? star_icon : star_dull_icon}
+                            alt=""
+                        />
+                    ))}
+                    <p>{product.reviewsCount
+                        ? `${Number(product.averageRating).toFixed(1)} (${product.reviewsCount})`
+                        : 'No reviews yet'}</p>
                 </div>
                 <div className="productdisplay_right-prices">
                     {Number(product.old_price) > Number(product.new_price) && (
