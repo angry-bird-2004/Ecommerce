@@ -111,7 +111,7 @@ app.get('/health', async (req, res) => {
   }
 });
 
-app.post('/admin/login', (req, res) => {
+const handleAdminLogin = (req, res) => {
   if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 16) {
     return res.status(503).json({
       success: false,
@@ -130,7 +130,10 @@ app.post('/admin/login', (req, res) => {
 
   const token = jwt.sign({ admin: true }, JWT_SECRET, { expiresIn: '8h' });
   res.json({ success: true, token });
-});
+};
+
+app.post('/admin/login', handleAdminLogin);
+app.post('/admin-login', handleAdminLogin);
 
 const MAX_PRODUCT_IMAGES = 10;
 const MAX_UPLOAD_FILES = 1;
@@ -268,17 +271,6 @@ const Category = mongoose.model('Category', new mongoose.Schema({
     slug: { type: String, required: true },
   }],
 }));
-const Configuration = mongoose.model('Configuration', {
-  key: { type: String, required: true, unique: true },
-  value: mongoose.Schema.Types.Mixed,
-});
-
-const defaultCategories = [
-  { name: 'Women', slug: 'women' },
-  { name: 'Men', slug: 'men' },
-  { name: 'Kids', slug: 'kids' },
-];
-
 const createSlug = (value) => value
   .trim()
   .toLowerCase()
@@ -297,22 +289,8 @@ const formatCategory = (category) => ({
   })),
 });
 
-const ensureDefaultCategories = async () => {
-  if (await Configuration.exists({ key: 'defaultCategoriesInitialized' })) return;
-
-  await Promise.all(defaultCategories.map(({ name, slug }) =>
-    Category.updateOne({ slug }, { $setOnInsert: { name, slug } }, { upsert: true })
-  ));
-  await Configuration.updateOne(
-    { key: 'defaultCategoriesInitialized' },
-    { $set: { value: true } },
-    { upsert: true }
-  );
-};
-
 app.get('/categories', async (req, res) => {
   try {
-    await ensureDefaultCategories();
     const categories = await Category.find({}).sort({ name: 1 });
     res.json({ success: true, categories: categories.map(formatCategory) });
   } catch (error) {

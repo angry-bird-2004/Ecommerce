@@ -1,117 +1,95 @@
+/* ==========================================
+   Description Component Modern Styles
+   ========================================== */
 .Description {
+  box-sizing: border-box;
+  width: min(1100px, calc(100% - 40px));
   margin: 60px auto;
-  max-width: 1100px;
-  padding: 20px;
-  font-family: "Poppins", sans-serif;
-  color: #333;
+  padding: clamp(20px, 3vw, 32px);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  background: var(--surface-color, #ffffff);
+  color: var(--text-color, #0f172a);
+  box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.03);
 }
 
-
+/* Navigator Tabs */
 .description-navigator {
   display: flex;
-  gap: 20px;
-  border-bottom: 2px solid #e5e5e5;
-  margin-bottom: 25px;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  border-bottom: 2px solid var(--border-color, #e2e8f0);
+  margin-bottom: 24px;
 }
 
 .description-nav-box {
-  padding: 12px 20px;
-  font-size: 16px;
+  padding: 10px 18px;
+  font-size: 1rem;
   font-weight: 600;
   cursor: pointer;
   border-bottom: 3px solid transparent;
-  transition: all 0.3s ease;
+  margin-bottom: -2px;
+  transition: all 0.25s ease;
+  user-select: none;
 }
 
 .description-nav-box:hover {
-  color: #e63946;
+  color: #e83d4b;
 }
 
 .description-nav-box.fade {
-  color: #777;
+  color: var(--text-secondary, #64748b);
   font-weight: 500;
 }
 
-
 .description-nav-box:not(.fade) {
-  border-bottom: 3px solid #e63946;
-  color: #e63946;
+  border-bottom-color: #e83d4b;
+  color: #e83d4b;
 }
 
-.descerption-description {
-  font-size: 15px;
+/* Content Area */
+.description-content {
+  font-size: 0.95rem;
   line-height: 1.8;
-  color: #444;
+  color: var(--text-secondary, #475569);
 }
 
-.descerption-description p {
-  margin-bottom: 15px;
-  text-align: justify;
-  color: black;
-  font: 14px Arial, sans-serif;
+.description-text-pane p {
+  margin-bottom: 16px;
+  text-align: left;
+  color: var(--text-color, #1e293b);
+  font-family: inherit;
+  font-size: 0.95rem;
 }
-@media(max-width:1280px){
- .Description{
-  margin: 60px;
- }
+
+.reviews-pane {
+  padding: 12px 0;
+  color: var(--text-secondary, #64748b);
+  font-style: italic;
 }
-@media(max-width:1024px){
- .Description{
-  margin: 60px;
- }
-}
-@media (max-width: 800px) {
+
+/* ==========================================
+   Responsive Breakpoints
+   ========================================== */
+@media (max-width: 1024px) {
   .Description {
-    margin-bottom: 10px;
-    padding-top: 0; 
-  }
-  .descerption-description{
-    font-size: 14px;
+    margin: 40px 20px;
+    width: auto;
   }
 }
-@media (max-width: 500px) {
+
+@media (max-width: 600px) {
   .Description {
-    margin-bottom: 5px;
-    margin-top: 10px;
-    margin-left: 10px;
+    margin: 24px 12px;
+    padding: 16px;
   }
-  .descerption-description{
-    font-size: 13px;
+
+  .description-nav-box {
+    padding: 8px 12px;
+    font-size: 0.9rem;
   }
-}
 
-.Description {
-  box-sizing: border-box;
-  width: min(1100px, calc(100% - var(--page-gutter) * 2));
-  margin: var(--section-space) auto;
-  padding: clamp(18px, 3vw, 28px);
-  border: 1px solid var(--border-color);
-  border-radius: var(--surface-radius);
-  background: var(--surface-color);
-  color: var(--text-color);
-}
-
-.description-navigator {
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-bottom: 20px;
-}
-
-.descerption-description {
-  color: var(--text-secondary);
-  line-height: 1.75;
-}
-
-.descerption-description p {
-  margin-bottom: 12px;
-  color: inherit;
-  font: inherit;
-}
-
-@media (max-width: 500px) {
-  .Description {
-    width: calc(100% - var(--page-gutter) * 2);
-    margin-block: 36px;
-    padding: 18px;
+  .description-text-pane p {
+    font-size: 0.9rem;
   }
 }

@@ -1,16 +1,47 @@
-import React from 'react'
+import React, { useState } from 'react'
 import './Description.css'
-const Description = () => {
+
+const Description = ({ product }) => {
+  const [activeTab, setActiveTab] = useState('description');
+
+  // Fallback description if none is passed, or dynamically use product.description
+  const descriptionText = product?.description || 
+    "Experience supreme comfort and modern style with this premium product, designed meticulously for everyday wear, exceptional durability, and effortless versatility.";
+  
+  const reviewsCount = product?.reviewsCount || 122;
+
   return (
     <div className='Description'>
         <div className="description-navigator">
-            <div className="description-nav-box">Description</div>
-            <div className="description-nav-box fade">Reviews (122)</div>
+            <div 
+              className={`description-nav-box ${activeTab === 'description' ? '' : 'fade'}`}
+              onClick={() => setActiveTab('description')}
+              role="button"
+              tabIndex={0}
+            >
+              Description
+            </div>
+            <div 
+              className={`description-nav-box ${activeTab === 'reviews' ? '' : 'fade'}`}
+              onClick={() => setActiveTab('reviews')}
+              role="button"
+              tabIndex={0}
+            >
+              Reviews ({reviewsCount})
+            </div>
         </div>
-        <div className="descerption-description">
-           <p> Lorem ipsum dolor sit amet consectetur adipisicing elit. Reprehenderit quia illum natus, incidunt voluptas aperiam, dignissimos dicta labore amet doloribus a vero ad numquam! Beatae, laudantium, qui, deleniti architecto temporibus odit assumenda non officia amet maxime officiis? A voluptates excepturi dicta facilis doloribus ipsum quasi temporibus placeat cumque reprehenderit dignissimos, esse facere, voluptatibus necessitatibus laudantium sunt harum et fuga aut cum mollitia dolore deserunt qui libero. Consectetur corrupti temporibus inventore, nobis ad, provident porro molestiae vel dolores repudiandae.</p>
-           <p> Lorem ipsum dolor sit amet consectetur adipisicing elit. Reprehenderit quia illum natus, incidunt voluptas aperiam, dignissimos dicta labore amet doloribus a vero ad numquam! Beatae, laudantium, qui, deleniti architecto temporibus odit assumenda non officia amet maxime officiis? A voluptates excepturi dicta facilis doloribus ipsum quasi temporibus placeat cumque reprehenderit dignissimos, esse facere, voluptatibus necessitatibus laudantium sunt harum et fuga aut cum mollitia dolore deserunt qui libero. Consectetur corrupti temporibus inventore, nobis ad, provident porro molestiae vel dolores repudiandae.</p>           
 
+        <div className="description-content">
+            {activeTab === 'description' ? (
+              <div className="description-text-pane">
+                <p>{descriptionText}</p>
+                {product?.subDescription && <p>{product.subDescription}</p>}
+              </div>
+            ) : (
+              <div className="reviews-pane">
+                <p className="reviews-placeholder">Customer reviews and ratings for this product will be displayed here.</p>
+              </div>
+            )}
         </div>
     </div>
   )

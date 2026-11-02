@@ -1,10 +1,5 @@
 import React, { useContext } from 'react'
 import { useNavigate } from 'react-router-dom'
-import Hero from '../Hero/Hero'
-import Popular from '../popular/popular'
-import Offers from '../components/Offers/offers'
-import NewCottections from '../components/NewCollections/NewCottections'
-import NewLetter from '../components/NewLetter/NewLetter'
 import { ShopContext } from '../context/ShopContext'
 import './Css/shopcategories.css'
 
@@ -20,7 +15,6 @@ const Shop = () => {
 
   return (
     <div>
-        <Hero/>
         <section className="home-categories" aria-labelledby="home-categories-title">
           <div className="home-categories-heading">
             <p>SHOP BY CATEGORY</p>
@@ -68,10 +62,6 @@ const Shop = () => {
             !categoriesError && <p className="home-categories-message">No categories have been added yet.</p>
           )}
         </section>
-        <Popular/>
-        <Offers/>
-        <NewCottections/>
-        <NewLetter/>
     </div>
   )
 }
