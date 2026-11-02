@@ -25,7 +25,7 @@ const Admin = () => {
     setSubmitting(true)
     setError('')
     try {
-      const response = await fetch(apiUrl('/admin/login'), {
+      const response = await fetch(apiUrl('/admin-login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password }),
