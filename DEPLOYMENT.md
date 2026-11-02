@@ -41,6 +41,7 @@ Values from local `.env` files are not uploaded automatically.
 - `ADMIN_PASSWORD`: a unique admin password of at least 16 characters
 - `FRONTEND_URL`: `https://ecomfrontend-rho.vercel.app`
 - `ADMIN_URL`: `https://ecomadmin-one.vercel.app`
+- `API_PUBLIC_URL`: `https://ecombackend-ochre-rho.vercel.app` (optional; set this if the API uses a different public domain)
 - `BLOB_READ_WRITE_TOKEN`: create a **public** Vercel Blob store for this project and use its generated token
 - `STRIPE_SECRET_KEY`: required only when card payments are enabled
 
@@ -48,7 +49,8 @@ The admin uploads images one at a time (maximum 4 MB each) to stay within
 Vercel Function request-size limits. Images are stored in Vercel Blob instead
 of the function's temporary filesystem. Product/category changes and order
 management require the admin password; the admin session expires after eight
-hours.
+hours. Older product and order image URLs that point to `localhost` are served
+from the checked-in `backend/upload/images` assets through the API.
 
 ## Before deploying
 

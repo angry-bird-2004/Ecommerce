@@ -13,6 +13,7 @@ const cors = require('cors');
 const { decreaseCartItem, removeCartItem } = require('./cart-utils');
 const { buildOrderSnapshot } = require('./order-utils');
 const { encodeCartKey, normalizeProductOptions, parseCartKey } = require('./catalog-utils');
+const { rewriteLegacyImageUrls } = require('./image-utils');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
@@ -31,6 +32,10 @@ const ADMIN_URL = process.env.ADMIN_URL || (
 );
 const MONGODB_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 const MONGODB_NAME = process.env.MONGO_DB_NAME || 'ecommerce';
+const API_PUBLIC_URL = (process.env.API_PUBLIC_URL || 'https://ecombackend-ochre-rho.vercel.app')
+  .replace(/\/+$/, '')
+  .replace(/\/api$/i, '');
+const API_PUBLIC_BASE_URL = `${API_PUBLIC_URL}/api`;
 if (!MONGODB_URI) {
   throw new Error('Missing MongoDB connection string. Set MONGO_URI in backend/.env.');
 }
@@ -94,6 +99,12 @@ app.use(cors({
   origin: [...allowedOrigins],
   credentials: true,
 }));
+app.use((req, res, next) => {
+  const sendJson = res.json.bind(res);
+  res.json = (body) => sendJson(rewriteLegacyImageUrls(body, API_PUBLIC_BASE_URL));
+  next();
+});
+app.use('/images', express.static(path.join(__dirname, 'upload', 'images')));
 
 mongoose.set('bufferCommands', false);
 
@@ -648,7 +659,7 @@ app.get('/allproducts', async (req, res) => {
       };
     });
     console.log("All Products Fetched");
-    res.send(productsWithCategoryNames);
+    res.json(productsWithCategoryNames);
   } catch (error) {
     console.error(" Error fetching products:", error);
     res.status(500).json({ success: false, message: error.message });
@@ -826,7 +837,7 @@ app.get('/newcollections', async (req, res) => {
     let products = await Product.find({});
     let newcollection = products.slice(-8);
     console.log(" NewCollection fetched");
-    res.send(newcollection);
+    res.json(newcollection);
   } catch (error) {
     console.error(" Error fetching new collection:", error);
     res.status(500).json({ success: false, message: error.message });
@@ -837,7 +848,7 @@ app.get('/newcollections', async (req, res) => {
 app.get('/popularinwomen', async (req, res) => {
   try {
     const products = await Product.find({ available: { $ne: false } }).sort({ date: -1 }).limit(4);
-    res.send(products);
+    res.json(products);
   } catch (error) {
     console.error("Error fetching featured products:", error);
     res.status(500).json({ success: false, message: error.message });
