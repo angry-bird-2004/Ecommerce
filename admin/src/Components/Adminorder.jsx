@@ -252,34 +252,34 @@ const Adminorder = () => {
                 
                 return (
                   <tr key={order._id} className="order-row">
-                    <td className="order-id">
+                    <td className="order-id" data-label="Order ID">
                       #{order._id.slice(-8).toUpperCase()}
                     </td>
-                    <td className="customer-info">
+                    <td className="customer-info" data-label="Customer">
                       <div className="customer-name">{order.name}</div>
                       <div className="customer-phone">{order.phone}</div>
                       <div className="customer-address">{order.city}</div>
                     </td>
-                    <td className="order-date">
+                    <td className="order-date" data-label="Date">
                       {formatDate(order.date)}
                     </td>
-                    <td className="order-items">
+                    <td className="order-items" data-label="Items">
                       {order.products ? order.products.length : 0} items
                     </td>
-                    <td className="order-total">
+                    <td className="order-total" data-label="Total">
                       Rs {order.totalPrice}
                     </td>
-                    <td className="payment-method">
+                    <td className="payment-method" data-label="Payment">
                       <span className={`payment-badge ${order.paymentMethod}`}>
                         {order.paymentMethod}
                       </span>
                     </td>
-                    <td className="order-status">
+                    <td className="order-status" data-label="Status">
                       <span className={`status-badge ${getStatusClass(order.status)}`}>
                         {order.status}
                       </span>
                     </td>
-                    <td className="status-update">
+                    <td className="status-update" data-label="Update status">
                       {canUpdate ? (
                         <select
                           value=""
@@ -301,7 +301,7 @@ const Adminorder = () => {
                         <div className="updating-spinner"></div>
                       )}
                     </td>
-                    <td className="order-actions">
+                    <td className="order-actions" data-label="Details">
                       <button 
                         onClick={() => viewOrderDetails(order._id)}
                         className="btn-view"

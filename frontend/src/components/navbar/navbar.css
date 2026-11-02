@@ -299,19 +299,11 @@
   }
 
   .nav-actions {
-    width: 100%;
-    order: 11;
-    justify-content: space-between;
-    gap: 8px;
-    padding-top: 4px;
-  }
-
-  .nav-search {
-    flex: 1;
-  }
-
-  .nav-search input {
-    width: 100%;
+    width: auto;
+    flex: 0 0 auto;
+    order: 0;
+    justify-content: flex-end;
+    padding-top: 0;
   }
 
   .nav-logo {

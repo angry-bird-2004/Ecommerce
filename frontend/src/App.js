@@ -25,10 +25,7 @@ function App() {
 
   return (
     <div>
-      <Navbar
-        theme={theme}
-        onThemeToggle={() => setTheme((current) => current === 'light' ? 'dark' : 'light')}
-      />
+      <Navbar />
       <Routes>
         <Route path="/" element={<Shop />} />
         <Route path="/shop" element={<ProductCatalog />} />

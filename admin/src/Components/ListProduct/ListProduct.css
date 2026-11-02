@@ -74,6 +74,11 @@
   color: #b42318;
 }
 
+.listproduct-success {
+  margin: 12px 0;
+  color: #067647;
+}
+
 .listproduct-message {
   padding: 24px 12px;
   color: #666;
@@ -113,7 +118,8 @@
 }
 
 .listproduct-edit-form input,
-.listproduct-edit-form select {
+.listproduct-edit-form select,
+.listproduct-edit-form textarea {
   box-sizing: border-box;
   width: 100%;
   min-height: 42px;
@@ -121,6 +127,53 @@
   border: 1px solid #cbd0d8;
   border-radius: 6px;
   font: inherit;
+}
+
+.listproduct-edit-form textarea {
+  resize: vertical;
+}
+
+.listproduct-edit-options {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #e3e7ed;
+  border-radius: 8px;
+}
+
+.listproduct-edit-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.listproduct-edit-section-heading h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.listproduct-edit-section-heading button,
+.listproduct-row-remove {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #d5dbe3;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+.listproduct-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 150px) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.listproduct-row-remove {
+  color: #b42318;
 }
 
 .listproduct-edit-prices {
@@ -430,5 +483,24 @@
 
   .listproduct-actions button {
     min-height: 40px;
+  }
+
+  .listproduct-modal-backdrop {
+    align-items: end;
+    padding: 8px;
+  }
+
+  .listproduct-edit-form {
+    max-height: calc(100dvh - 16px);
+    padding: 18px;
+  }
+
+  .listproduct-edit-row {
+    grid-template-columns: minmax(0, 1fr) minmax(80px, 110px);
+  }
+
+  .listproduct-row-remove {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 }
