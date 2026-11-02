@@ -10,6 +10,7 @@ import LoginSinup from './pages/LoginSinup';
 import Footer from './components/Footer/Footer';
 import CheckoutPage from './pages/CheckoutPage';
 import MyOrdersPage from './pages/MyOrdersPage';
+import SettingsPage from './pages/SettingsPage';
 import SuccessPage from './pages/SuccessPage';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -24,10 +25,7 @@ function App() {
 
   return (
     <div>
-      <Navbar
-        theme={theme}
-        onThemeToggle={() => setTheme((current) => current === 'light' ? 'dark' : 'light')}
-      />
+      <Navbar />
       <Routes>
         <Route path="/" element={<Shop />} />
         <Route path="/shop" element={<ProductCatalog />} />
@@ -38,6 +36,7 @@ function App() {
         <Route path="/login" element={<LoginSinup />} />
         <Route path="/checkout" element={<CheckoutPage />} />
         <Route path="/myorders" element={<MyOrdersPage />} />
+        <Route path="/settings" element={<SettingsPage theme={theme} onThemeToggle={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} />} />
         <Route path="/success" element={<SuccessPage />} />
       </Routes>
       <Footer />

@@ -1,4 +1,4 @@
-import React, { useContext } from 'react'
+import React, { useContext, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ShopContext } from '../context/ShopContext'
 import './Css/shopcategories.css'
@@ -6,10 +6,14 @@ import './Css/shopcategories.css'
 const Shop = () => {
   const { categories, categoriesLoading, categoriesError, loadCategories } = useContext(ShopContext)
   const navigate = useNavigate()
+  const [selectedCategory, setSelectedCategory] = useState('')
+  const [selectedSubcategory, setSelectedSubcategory] = useState('')
+  const activeCategory = categories.find((category) => category.slug === selectedCategory)
 
-  const browseCategory = (category, subcategory = '') => {
-    const params = new URLSearchParams({ category: category.slug })
-    if (subcategory) params.set('subcategory', subcategory.slug)
+  const browseCategory = () => {
+    if (!selectedCategory) return
+    const params = new URLSearchParams({ category: selectedCategory })
+    if (selectedSubcategory) params.set('subcategory', selectedSubcategory)
     navigate(`/shop?${params.toString()}`)
   }
 
@@ -29,34 +33,36 @@ const Shop = () => {
           {categoriesLoading ? (
             <p className="home-categories-message">Loading categories…</p>
           ) : categories.length ? (
-            <div className="home-category-list">
-              {categories.map((category) => (
-                <article className="home-category-card" key={category.id}>
-                  <button
-                    type="button"
-                    className="home-category-title"
-                    onClick={() => browseCategory(category)}
-                  >
-                    {category.name}
-                  </button>
-                  {category.subcategories?.length ? (
-                    <ul>
-                      {category.subcategories.map((subcategory) => (
-                        <li key={subcategory.id}>
-                          <button
-                            type="button"
-                            onClick={() => browseCategory(category, subcategory)}
-                          >
-                            {subcategory.name}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="home-category-empty">No subcategories yet</p>
-                  )}
-                </article>
-              ))}
+            <div className="home-category-picker">
+              <label>
+                <span>Category</span>
+                <select
+                  value={selectedCategory}
+                  onChange={(event) => {
+                    setSelectedCategory(event.target.value)
+                    setSelectedSubcategory('')
+                  }}
+                >
+                  <option value="">Choose a category</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.slug}>{category.name}</option>
+                  ))}
+                </select>
+              </label>
+              {activeCategory?.subcategories?.length > 0 && (
+                <label>
+                  <span>Subcategory</span>
+                  <select value={selectedSubcategory} onChange={(event) => setSelectedSubcategory(event.target.value)}>
+                    <option value="">All {activeCategory.name}</option>
+                    {activeCategory.subcategories.map((subcategory) => (
+                      <option key={subcategory.id} value={subcategory.slug}>{subcategory.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button type="button" onClick={browseCategory} disabled={!selectedCategory}>
+                Browse products
+              </button>
             </div>
           ) : (
             !categoriesError && <p className="home-categories-message">No categories have been added yet.</p>

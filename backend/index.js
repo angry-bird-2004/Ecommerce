@@ -220,6 +220,13 @@ const Product = mongoose.model("Product", {
     default: '',
     maxlength: 4000,
   },
+  reviews: [{
+    customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    customerName: { type: String, required: true, maxlength: 80 },
+    rating: { type: Number, required: true, min: 1, max: 5 },
+    comment: { type: String, required: true, maxlength: 1000 },
+    createdAt: { type: Date, default: Date.now },
+  }],
   specifications: [{
     name: String,
     value: String,
@@ -624,8 +631,15 @@ app.get('/allproducts', async (req, res) => {
     const categoryMap = new Map(categories.map((category) => [category.slug, category]));
     const productsWithCategoryNames = products.map((product) => {
       const category = categoryMap.get(product.category);
+      const { reviews = [], ...publicProduct } = product;
+      const reviewsCount = reviews.length;
+      const averageRating = reviewsCount
+        ? reviews.reduce((total, review) => total + Number(review.rating || 0), 0) / reviewsCount
+        : 0;
       return {
-        ...product,
+        ...publicProduct,
+        reviewsCount,
+        averageRating,
         category_name: category?.name || product.category,
         purchase_mode: category?.purchaseMode || 'checkout',
         subcategory_name: category?.subcategories.find((subcategory) =>
@@ -844,6 +858,169 @@ const fetchUser = async (req, res, next) => {
     res.status(401).send({ errors: "Please authenticate using a valid token" });
   }
 };
+
+app.get('/profile', fetchUser, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select('name email date').lean();
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    res.json({
+      success: true,
+      profile: { name: user.name, email: user.email, createdAt: user.date },
+    });
+  } catch (error) {
+    console.error('Error fetching customer profile:', error);
+    res.status(500).json({ success: false, message: 'Could not load your profile' });
+  }
+});
+
+app.put('/profile', fetchUser, async (req, res) => {
+  try {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!name || name.length > 80 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ success: false, message: 'Enter a valid name and email address' });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    if (await User.exists({ email, _id: { $ne: user._id } })) {
+      return res.status(409).json({ success: false, message: 'That email address is already in use' });
+    }
+
+    user.name = name;
+    user.email = email;
+    await user.save();
+    res.json({
+      success: true,
+      profile: { name: user.name, email: user.email, createdAt: user.date },
+    });
+  } catch (error) {
+    console.error('Error updating customer profile:', error);
+    res.status(500).json({ success: false, message: 'Could not update your profile' });
+  }
+});
+
+app.get('/product-reviews', async (req, res) => {
+  try {
+    const productId = Number(req.query.productId);
+    if (!Number.isInteger(productId) || productId < 1) {
+      return res.status(400).json({ success: false, message: 'A valid product ID is required' });
+    }
+
+    const product = await Product.findOne({ id: productId }).select('reviews').lean();
+    if (!product) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+
+    let customerId = '';
+    const token = req.header('auth-token');
+    if (token) {
+      try {
+        customerId = jwt.verify(token, JWT_SECRET).user?.id || '';
+      } catch {
+        customerId = '';
+      }
+    }
+
+    const reviews = (product.reviews || []).map((review) => ({
+      customerName: review.customerName,
+      rating: review.rating,
+      comment: review.comment,
+      createdAt: review.createdAt,
+    }));
+    const userReview = (product.reviews || []).find((review) =>
+      String(review.customerId) === String(customerId)
+    );
+    const reviewsCount = reviews.length;
+    const averageRating = reviewsCount
+      ? reviews.reduce((total, review) => total + Number(review.rating || 0), 0) / reviewsCount
+      : 0;
+
+    res.json({
+      success: true,
+      reviews,
+      reviewsCount,
+      averageRating,
+      userReview: userReview ? {
+        rating: userReview.rating,
+        comment: userReview.comment,
+      } : null,
+    });
+  } catch (error) {
+    console.error('Error fetching product reviews:', error);
+    res.status(500).json({ success: false, message: 'Could not load product reviews' });
+  }
+});
+
+app.post('/product-reviews', fetchUser, async (req, res) => {
+  try {
+    const productId = Number(req.body?.productId);
+    const rating = Number(req.body?.rating);
+    const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim() : '';
+    if (!Number.isInteger(productId) || productId < 1 ||
+        !Number.isInteger(rating) || rating < 1 || rating > 5 ||
+        comment.length < 5 || comment.length > 1000) {
+      return res.status(400).json({
+        success: false,
+        message: 'Choose a 1–5 star rating and write a review between 5 and 1000 characters',
+      });
+    }
+
+    const [product, user] = await Promise.all([
+      Product.findOne({ id: productId }),
+      User.findById(req.user.id).select('name'),
+    ]);
+    if (!product) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+    if (!user) {
+      return res.status(401).json({ success: false, message: 'Please sign in again to write a review' });
+    }
+
+    const existingReview = product.reviews.find((review) =>
+      String(review.customerId) === String(user._id)
+    );
+    if (existingReview) {
+      existingReview.customerName = user.name.slice(0, 80);
+      existingReview.rating = rating;
+      existingReview.comment = comment;
+      existingReview.createdAt = new Date();
+    } else {
+      product.reviews.push({
+        customerId: user._id,
+        customerName: user.name.slice(0, 80),
+        rating,
+        comment,
+      });
+    }
+
+    await product.save();
+    const reviews = product.reviews.map((review) => ({
+      customerName: review.customerName,
+      rating: review.rating,
+      comment: review.comment,
+      createdAt: review.createdAt,
+    }));
+    const reviewsCount = reviews.length;
+    const averageRating = reviews.reduce((total, review) => total + review.rating, 0) / reviewsCount;
+    const userReview = product.reviews.find((review) => String(review.customerId) === String(user._id));
+
+    res.json({
+      success: true,
+      reviews,
+      reviewsCount,
+      averageRating,
+      userReview: { rating: userReview.rating, comment: userReview.comment },
+    });
+  } catch (error) {
+    console.error('Error saving product review:', error);
+    res.status(500).json({ success: false, message: 'Could not save your review' });
+  }
+});
 
 app.post('/mergecart', fetchUser, async (req, res) => {
   try {

@@ -969,3 +969,73 @@
     gap: 6px;
   }
 }
+
+@media (max-width: 600px) {
+  .orders-container {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .orders-table {
+    display: block;
+    min-width: 0;
+  }
+
+  .orders-table thead {
+    display: none;
+  }
+
+  .orders-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+
+  .orders-table .order-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: hidden;
+    border: 1px solid #e3e7ed;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 2px 8px rgb(15 23 42 / 5%);
+  }
+
+  .orders-table .order-row > td {
+    display: grid;
+    min-width: 0;
+    align-content: start;
+    gap: 5px;
+    padding: 11px;
+    border-bottom: 1px solid #edf0f4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+
+  .orders-table .order-row > td::before {
+    color: #788294;
+    content: attr(data-label);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .orders-table .customer-info,
+  .orders-table .status-update,
+  .orders-table .order-actions {
+    grid-column: 1 / -1;
+  }
+
+  .orders-table .order-actions button,
+  .orders-table .status-select {
+    min-height: 40px;
+    width: 100%;
+  }
+
+  .orders-table .customer-info {
+    gap: 3px;
+  }
+}

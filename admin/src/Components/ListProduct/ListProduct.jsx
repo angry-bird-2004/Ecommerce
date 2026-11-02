@@ -19,6 +19,7 @@ const ListProduct = () => {
   const [error, setError] = useState('');
   const [editingProduct, setEditingProduct] = useState(null);
   const [categories, setCategories] = useState([]);
+  const [success, setSuccess] = useState('');
 
   const fetchInfo = async () => {
     setLoading(true);
@@ -63,6 +64,7 @@ const ListProduct = () => {
       });
       await readResponse(response);
       setAllProducts((products) => products.filter((product) => product.id !== id));
+      setSuccess('Product removed');
     } catch (requestError) {
       console.error('Error removing product:', requestError);
       setError(requestError.message || 'Could not remove product');
@@ -75,6 +77,7 @@ const ListProduct = () => {
 
     setSaving(true);
     setError('');
+    setSuccess('');
     try {
       const response = await adminFetch(`/updateproduct/${editingProduct.id}`, {
         method: 'PUT',
@@ -87,6 +90,13 @@ const ListProduct = () => {
           subcategory: editingProduct.subcategory || '',
           new_price: editingProduct.new_price,
           old_price: editingProduct.old_price,
+          description: editingProduct.description || '',
+          stock: Number(editingProduct.stock || 0),
+          variants: (editingProduct.variants || []).map((variant) => ({
+            label: variant.label,
+            stock: Number(variant.stock),
+          })),
+          specifications: editingProduct.specifications || [],
         }),
       });
       const data = await readResponse(response);
@@ -94,12 +104,33 @@ const ListProduct = () => {
         products.map((product) => product.id === data.product.id ? data.product : product)
       );
       setEditingProduct(null);
+      setSuccess('Product changes saved');
     } catch (requestError) {
       console.error('Error updating product:', requestError);
       setError(requestError.message || 'Could not update product');
     } finally {
       setSaving(false);
     }
+  };
+
+  const updateProductRow = (field, index, key, value) => {
+    setEditingProduct((product) => ({
+      ...product,
+      [field]: (product[field] || []).map((row, rowIndex) =>
+        rowIndex === index ? { ...row, [key]: value } : row
+      ),
+    }));
+  };
+
+  const addProductRow = (field, row) => {
+    setEditingProduct((product) => ({ ...product, [field]: [...(product[field] || []), row] }));
+  };
+
+  const removeProductRow = (field, index) => {
+    setEditingProduct((product) => ({
+      ...product,
+      [field]: (product[field] || []).filter((_, rowIndex) => rowIndex !== index),
+    }));
   };
 
   const updateEditField = (event) => {
@@ -125,6 +156,7 @@ const ListProduct = () => {
     <div className="list-product">
       <h1>All Product List</h1>
       {error && <p className="listproduct-error" role="alert">{error}</p>}
+      {success && <p className="listproduct-success" role="status">{success}</p>}
       <div className="listproduct-format-main">
         <p>Product</p>
         <p>Title</p>
@@ -153,7 +185,14 @@ const ListProduct = () => {
               <button
                 type="button"
                 className="listproduct-edit"
-                onClick={() => setEditingProduct({ ...product })}
+                onClick={() => {
+                  setSuccess('');
+                  setEditingProduct({
+                    ...product,
+                    variants: (product.variants || []).map((variant) => ({ ...variant })),
+                    specifications: (product.specifications || []).map((specification) => ({ ...specification })),
+                  });
+                }}
                 aria-label={`Edit ${product.name}`}
               >
                 <FiEdit2 aria-hidden="true" />
@@ -176,6 +215,7 @@ const ListProduct = () => {
         <div className="listproduct-modal-backdrop" role="presentation">
           <form className="listproduct-edit-form" onSubmit={updateProduct} aria-label="Edit product">
             <h2>Edit product</h2>
+            {error && <p className="listproduct-error" role="alert">{error}</p>}
             <label>
               Product name
               <input name="name" value={editingProduct.name} onChange={updateEditField} required maxLength="120" />
@@ -183,6 +223,16 @@ const ListProduct = () => {
             <label>
               Image URL
               <input name="image" value={editingProduct.image} onChange={updateEditField} required />
+            </label>
+            <label>
+              Description
+              <textarea
+                name="description"
+                value={editingProduct.description || ''}
+                onChange={updateEditField}
+                rows="4"
+                maxLength="4000"
+              />
             </label>
             <label>
               Category
@@ -214,6 +264,48 @@ const ListProduct = () => {
                 <input name="new_price" type="number" min="0" step="0.01" value={editingProduct.new_price} onChange={updateEditField} required />
               </label>
             </div>
+            <label>
+              Base stock
+              <input name="stock" type="number" min="0" step="1" value={editingProduct.stock ?? 0} onChange={updateEditField} required />
+            </label>
+            <section className="listproduct-edit-options" aria-labelledby="edit-variants-title">
+              <div className="listproduct-edit-section-heading">
+                <h3 id="edit-variants-title">Options and stock</h3>
+                <button type="button" onClick={() => addProductRow('variants', { label: '', stock: 0 })}>Add option</button>
+              </div>
+              {(editingProduct.variants || []).map((variant, index) => (
+                <div className="listproduct-edit-row" key={`variant-${index}`}>
+                  <label>
+                    Option label
+                    <input value={variant.label} maxLength="80" onChange={(event) => updateProductRow('variants', index, 'label', event.target.value)} />
+                  </label>
+                  <label>
+                    Stock
+                    <input type="number" min="0" step="1" value={variant.stock} onChange={(event) => updateProductRow('variants', index, 'stock', Number(event.target.value))} />
+                  </label>
+                  <button type="button" className="listproduct-row-remove" onClick={() => removeProductRow('variants', index)} aria-label={`Remove option ${index + 1}`}>Remove</button>
+                </div>
+              ))}
+            </section>
+            <section className="listproduct-edit-options" aria-labelledby="edit-specifications-title">
+              <div className="listproduct-edit-section-heading">
+                <h3 id="edit-specifications-title">Specifications</h3>
+                <button type="button" onClick={() => addProductRow('specifications', { name: '', value: '' })}>Add specification</button>
+              </div>
+              {(editingProduct.specifications || []).map((specification, index) => (
+                <div className="listproduct-edit-row" key={`specification-${index}`}>
+                  <label>
+                    Name
+                    <input value={specification.name} maxLength="60" onChange={(event) => updateProductRow('specifications', index, 'name', event.target.value)} />
+                  </label>
+                  <label>
+                    Value
+                    <input value={specification.value} maxLength="300" onChange={(event) => updateProductRow('specifications', index, 'value', event.target.value)} />
+                  </label>
+                  <button type="button" className="listproduct-row-remove" onClick={() => removeProductRow('specifications', index)} aria-label={`Remove specification ${index + 1}`}>Remove</button>
+                </div>
+              ))}
+            </section>
             <div className="listproduct-edit-actions">
               <button type="button" onClick={() => setEditingProduct(null)} disabled={saving}>Cancel</button>
               <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
