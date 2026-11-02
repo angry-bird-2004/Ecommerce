@@ -1,9 +1,9 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { FiChevronDown, FiSearch, FiX } from 'react-icons/fi';
+import { FiSearch, FiX } from 'react-icons/fi';
 import Item from '../Items/item';
 import { ShopContext } from '../context/ShopContext';
-import { filterAndSortProducts, getProductOptions, getVisibleProducts } from '../utils/catalog';
+import { filterAndSortProducts, getVisibleProducts } from '../utils/catalog';
 import './Css/productcatalog.css';
 
 const PAGE_SIZE = 12;
@@ -28,18 +28,14 @@ const ProductCatalog = ({ banner, category }) => {
   const [isFiltersExpanded, setIsFiltersExpanded] = useState(() => Boolean(searchParams.get('search')));
   const searchInputRef = useRef(null);
   const filtersRef = useRef(null);
-  const sidebarRef = useRef(null);
   const [selectedCategory, setSelectedCategory] = useState(searchParams.get('category') || category || 'all');
   const [selectedSubcategory, setSelectedSubcategory] = useState(searchParams.get('subcategory') || '');
-  const [expandedCategory, setExpandedCategory] = useState(searchParams.get('category') || category || '');
 
   useEffect(() => {
     const activeCategory = searchParams.get('category') || category || 'all';
     setSelectedCategory(activeCategory);
     setSelectedSubcategory(searchParams.get('subcategory') || '');
-    if (activeCategory !== 'all') setExpandedCategory(activeCategory);
   }, [category, searchParams]);
-  const [selectedOption, setSelectedOption] = useState('');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const [sortBy, setSortBy] = useState('featured');
@@ -67,19 +63,6 @@ const ProductCatalog = ({ banner, category }) => {
     document.addEventListener('pointerdown', handleOutsideClick);
     return () => document.removeEventListener('pointerdown', handleOutsideClick);
   }, [isFiltersExpanded]);
-
-  useEffect(() => {
-    if (!expandedCategory) return undefined;
-
-    const handleOutsideClick = (event) => {
-      if (!sidebarRef.current?.contains(event.target)) {
-        setExpandedCategory('');
-      }
-    };
-
-    document.addEventListener('pointerdown', handleOutsideClick);
-    return () => document.removeEventListener('pointerdown', handleOutsideClick);
-  }, [expandedCategory]);
 
   const categories = useMemo(() => {
     const categoryMap = new Map(managedCategories.map((entry) => [
@@ -122,13 +105,7 @@ const ProductCatalog = ({ banner, category }) => {
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [all_products, managedCategories]);
-
-  const availableOptions = useMemo(
-    () => [...new Set(all_products.flatMap((product) =>
-      getProductOptions(product).map((option) => option.label)
-    ))].sort((a, b) => a.localeCompare(b)),
-    [all_products]
-  );
+  const selectedCategoryInfo = categories.find((entry) => entry.slug === selectedCategory);
 
   const filteredProducts = useMemo(() => {
     return filterAndSortProducts(all_products, {
@@ -137,22 +114,19 @@ const ProductCatalog = ({ banner, category }) => {
       maxPrice,
       category: selectedCategory,
       subcategory: selectedSubcategory,
-      option: selectedOption,
       sortBy,
     });
-  }, [all_products, maxPrice, minPrice, search, selectedCategory, selectedOption, selectedSubcategory, sortBy]);
+  }, [all_products, maxPrice, minPrice, search, selectedCategory, selectedSubcategory, sortBy]);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [search, selectedCategory, selectedOption, selectedSubcategory, minPrice, maxPrice, sortBy]);
+  }, [search, selectedCategory, selectedSubcategory, minPrice, maxPrice, sortBy]);
 
   const clearFilters = () => {
     setSearch('');
     const defaultCategory = category || 'all';
     setSelectedCategory(defaultCategory);
     setSelectedSubcategory('');
-    setExpandedCategory(defaultCategory === 'all' ? '' : defaultCategory);
-    setSelectedOption('');
     setMinPrice('');
     setMaxPrice('');
     setSortBy('featured');
@@ -162,7 +136,6 @@ const ProductCatalog = ({ banner, category }) => {
   const chooseCategory = (categorySlug) => {
     setSelectedCategory(categorySlug);
     setSelectedSubcategory('');
-    setExpandedCategory(categorySlug);
     const params = new URLSearchParams(searchParams);
     if (categorySlug === 'all') {
       if (category) {
@@ -181,10 +154,13 @@ const ProductCatalog = ({ banner, category }) => {
   const chooseSubcategory = (categorySlug, subcategorySlug) => {
     setSelectedCategory(categorySlug);
     setSelectedSubcategory(subcategorySlug);
-    setExpandedCategory(categorySlug);
     const params = new URLSearchParams(searchParams);
     params.set('category', categorySlug);
-    params.set('subcategory', subcategorySlug);
+    if (subcategorySlug) {
+      params.set('subcategory', subcategorySlug);
+    } else {
+      params.delete('subcategory');
+    }
     setSearchParams(params);
   };
 
@@ -206,94 +182,50 @@ const ProductCatalog = ({ banner, category }) => {
         <p className="catalog-eyebrow">DISCOVER YOUR NEXT FAVORITE</p>
         <h1>
           {selectedCategory !== 'all'
-            ? `${categories.find((option) => option.slug === selectedCategory)?.name || formatTaxonomyLabel(selectedCategory)} collection`
+            ? `${selectedCategoryInfo?.name || formatTaxonomyLabel(selectedCategory)} collection`
             : 'Shop all products'}
         </h1>
       </header>
 
-      <div className="catalog-layout">
-        <aside ref={sidebarRef} className="catalog-sidebar">
-          <div className="catalog-sidebar-heading">
-            <span>Browse</span>
-            <h2>Categories</h2>
-          </div>
-          <nav className="catalog-category-tree" aria-label="Product categories">
-            <button
-              type="button"
-              className={`catalog-category-all${selectedCategory === 'all' ? ' active' : ''}`}
-              aria-pressed={selectedCategory === 'all'}
-              onClick={() => chooseCategory('all')}
+      <div className="catalog-category-picker">
+        <label>
+          <span>Category</span>
+          <select
+            value={selectedCategory}
+            onChange={(event) => chooseCategory(event.target.value)}
+          >
+            <option value="all">All products</option>
+            {categories.map((entry) => (
+              <option key={entry.slug} value={entry.slug}>{entry.name}</option>
+            ))}
+          </select>
+        </label>
+        {selectedCategoryInfo?.subcategories.length > 0 && (
+          <label>
+            <span>Subcategory</span>
+            <select
+              value={selectedSubcategory}
+              onChange={(event) => chooseSubcategory(selectedCategory, event.target.value)}
             >
-              All products
-            </button>
-            {categories.map((entry) => {
-              const isSelected = selectedCategory === entry.slug;
-              const isExpanded = expandedCategory === entry.slug;
-              const hasSubcategories = entry.subcategories.length > 0;
-              return (
-                <div
-                  className={`catalog-category-node${isSelected ? ' selected' : ''}${isExpanded ? ' expanded' : ''}`}
-                  key={entry.slug}
-                >
-                  <div className="catalog-category-parent">
-                    <button
-                      type="button"
-                      className="catalog-category-toggle"
-                      onClick={() => setExpandedCategory(isExpanded ? '' : entry.slug)}
-                      aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${entry.name} subcategories`}
-                      aria-expanded={isExpanded}
-                      disabled={!hasSubcategories}
-                    >
-                      <FiChevronDown aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="catalog-category-select"
-                      onClick={() => chooseCategory(entry.slug)}
-                      aria-pressed={isSelected && !selectedSubcategory}
-                    >
-                      <span>{entry.name}</span>
-                      <small>{entry.subcategories.length}</small>
-                    </button>
-                  </div>
-                  {isExpanded && (
-                    <div className="catalog-subcategory-tree">
-                      <button
-                        type="button"
-                        className={`catalog-subcategory-select${isSelected && !selectedSubcategory ? ' active' : ''}`}
-                        onClick={() => chooseCategory(entry.slug)}
-                        aria-pressed={isSelected && !selectedSubcategory}
-                      >
-                        All {entry.name}
-                      </button>
-                      {entry.subcategories.map((subcategory) => (
-                        <button
-                          type="button"
-                          className={`catalog-subcategory-select${selectedCategory === entry.slug && selectedSubcategory === subcategory.slug ? ' active' : ''}`}
-                          key={subcategory.slug}
-                          onClick={() => chooseSubcategory(entry.slug, subcategory.slug)}
-                          aria-pressed={selectedCategory === entry.slug && selectedSubcategory === subcategory.slug}
-                        >
-                          {subcategory.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            {categoriesLoading && !categories.length && (
-              <p className="catalog-taxonomy-loading">Loading categories…</p>
-            )}
-          </nav>
-          {categoriesError && (
-            <div className="catalog-taxonomy-error" role="status">
-              <span>{categoriesError}</span>
-              <button type="button" onClick={loadCategories}>Retry</button>
-            </div>
-          )}
-        </aside>
+              <option value="">All {selectedCategoryInfo.name}</option>
+              {selectedCategoryInfo.subcategories.map((subcategory) => (
+                <option key={subcategory.slug} value={subcategory.slug}>{subcategory.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {categoriesLoading && !categories.length && (
+        <p className="catalog-taxonomy-loading" role="status">Loading categories…</p>
+      )}
+      {categoriesError && (
+        <div className="catalog-taxonomy-error" role="status">
+          <span>{categoriesError}</span>
+          <button type="button" onClick={loadCategories}>Retry</button>
+        </div>
+      )}
 
+      <div className="catalog-layout">
         <section className="catalog-main" aria-label="Product results and filters">
           <form
             ref={filtersRef}
@@ -365,14 +297,6 @@ const ProductCatalog = ({ banner, category }) => {
                   </div>
 
                   <div className="catalog-filter-controls">
-                    <label>
-                      <span>Product option</span>
-                      <select value={selectedOption} onChange={(event) => setSelectedOption(event.target.value)}>
-                        <option value="">All options</option>
-                        {availableOptions.map((option) => <option key={option} value={option}>{option}</option>)}
-                      </select>
-                    </label>
-
                     <fieldset className="catalog-price">
                       <legend>Price range <span>(PKR)</span></legend>
                       <div className="catalog-price-inputs">

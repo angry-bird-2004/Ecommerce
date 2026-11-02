@@ -75,8 +75,8 @@ const Description = ({ product }) => {
         throw new Error(data.message || 'Could not submit your review');
       }
       setReviews(data.reviews || []);
-      setRating(String(data.userReview?.rating || rating));
-      setComment(data.userReview?.comment || comment);
+      setRating('');
+      setComment('');
     } catch (error) {
       setSubmitError(error.message || 'Could not submit your review');
     } finally {

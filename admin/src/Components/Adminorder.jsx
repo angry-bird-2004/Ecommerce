@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
 import "./Adminorder.css";
 import { CiSearch } from "react-icons/ci";
-import { adminAuthHeaders, apiUrl } from "../api";
+import { adminFetch } from "../api";
 
 const Adminorder = () => {
   const [orders, setOrders] = useState([]);
@@ -17,12 +16,16 @@ const Adminorder = () => {
   const fetchOrders = async () => {
     try {
       setLoading(true);
-      const res = await axios.get(apiUrl("/allorders"), { headers: adminAuthHeaders() });
-      console.log("Orders fetched:", res.data);
-      setOrders(res.data);
+      const response = await adminFetch("/allorders");
+      const data = await response.json();
+      const fetchedOrders = Array.isArray(data) ? data : data.orders;
+      if (!response.ok || data.success === false || !Array.isArray(fetchedOrders)) {
+        throw new Error(data.message || `Request failed (${response.status})`);
+      }
+      setOrders(fetchedOrders);
     } catch (err) {
       console.error("Error fetching orders:", err);
-      alert("Failed to load orders");
+      alert("Failed to load orders: " + err.message);
     } finally {
       setLoading(false);
     }
@@ -37,34 +40,29 @@ const Adminorder = () => {
     try {
       setStatusUpdating(prev => ({ ...prev, [orderId]: true }));
 
-      const res = await axios.put(
-        apiUrl(`/admin/update-order-status/${orderId}`),
-        { status: newStatus },
-        { headers: adminAuthHeaders() }
+      const response = await adminFetch(`/admin/update-order-status/${orderId}`, {
+        method: "PUT",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || `Request failed (${response.status})`);
+      }
+
+      const updatedStatus = data.order?.status || newStatus;
+      setOrders(prevOrders =>
+        prevOrders.map(order => order._id === orderId
+          ? { ...order, status: updatedStatus }
+          : order)
       );
 
-      if (res.data.success) {
-        // Update local state
-        setOrders(prevOrders => 
-          prevOrders.map(order => 
-            order._id === orderId 
-              ? { ...order, status: newStatus }
-              : order
-          )
-        );
-        
-        // If viewing order details, update that too
-        if (selectedOrder && selectedOrder._id === orderId) {
-          setSelectedOrder(prev => ({ ...prev, status: newStatus }));
-        }
-
-        console.log(` Status updated to: ${newStatus}`);
-      } else {
-        alert("Failed to update order status");
+      if (selectedOrder?._id === orderId) {
+        setSelectedOrder(prev => ({ ...prev, status: updatedStatus }));
       }
     } catch (err) {
       console.error("Error updating order status:", err);
-      alert("Error updating order status: " + (err.response?.data?.message || err.message));
+      alert("Error updating order status: " + err.message);
     } finally {
       setStatusUpdating(prev => ({ ...prev, [orderId]: false }));
     }
@@ -73,14 +71,16 @@ const Adminorder = () => {
   // View order details
   const viewOrderDetails = async (orderId) => {
     try {
-      const res = await axios.get(apiUrl(`/admin/order/${orderId}`), { headers: adminAuthHeaders() });
-      if (res.data.success) {
-        setSelectedOrder(res.data.order);
-        setShowOrderModal(true);
+      const response = await adminFetch(`/admin/order/${orderId}`);
+      const data = await response.json();
+      if (!response.ok || !data.success || !data.order) {
+        throw new Error(data.message || `Request failed (${response.status})`);
       }
+      setSelectedOrder(data.order);
+      setShowOrderModal(true);
     } catch (err) {
       console.error("Error fetching order details:", err);
-      alert("Failed to load order details");
+      alert("Failed to load order details: " + err.message);
     }
   };
 

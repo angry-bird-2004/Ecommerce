@@ -94,12 +94,16 @@ const MyOrdersPage = () => {
       );
 
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Failed to cancel order");
+      if (!response.ok || result.success === false) {
+        throw new Error(result.message || result.error || "Failed to cancel order");
+      }
 
       console.log(" Order cancelled:", result);
 
       setOrders((prevOrders) =>
-        prevOrders.filter((order) => order._id !== selectedOrder._id)
+        prevOrders.map((order) => order._id === selectedOrder._id
+          ? { ...order, status: result.order?.status || "Cancelled" }
+          : order)
       );
 
       setShowCancelModal(false);

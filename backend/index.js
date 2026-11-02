@@ -1058,8 +1058,7 @@ app.post('/mergecart', fetchUser, async (req, res) => {
 app.get("/myorders", fetchUser, async (req, res) => {
   try {
     const orders = await Order.find({
-      userId: req.user.id,
-      status: { $ne: "Cancelled" }
+      userId: req.user.id
     }).sort({ date: -1 });
 
     res.json({ success: true, orders });
@@ -1089,7 +1088,7 @@ app.put('/cancelorder/:id', fetchUser, async (req, res) => {
     order.status = 'Cancelled';
     await order.save();
 
-    res.json({ message: 'Order cancelled successfully', order });
+    res.json({ success: true, message: 'Order cancelled successfully', order });
   } catch (error) {
     console.error(' Error cancelling order:', error);
     res.status(500).json({ error: 'Server error' });
