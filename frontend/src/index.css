@@ -4,7 +4,6 @@
 }
 
 html {
-  min-width: 320px;
   scroll-behavior: smooth;
   scroll-padding-top: 5rem;
   -webkit-text-size-adjust: 100%;
@@ -39,7 +38,6 @@ html {
 
 body {
   margin: 0;
-  min-width: 320px;
   min-height: 100vh;
   overflow-x: hidden;
   background: var(--page-color);
@@ -111,8 +109,8 @@ code {
   color: var(--text-color);
 }
 
-:root[data-theme='dark'] .catalog-filters input,
-:root[data-theme='dark'] .catalog-filters select,
+:root[data-theme='dark'] .nav-search-filters input,
+:root[data-theme='dark'] .nav-search-filters select,
 :root[data-theme='dark'] .nav-login-cart button,
 :root[data-theme='dark'] .cartitem-promocode-input input {
   background: var(--surface-color);

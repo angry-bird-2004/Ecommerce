@@ -14,6 +14,7 @@ import SettingsPage from './pages/SettingsPage';
 import SuccessPage from './pages/SuccessPage';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
+import './responsive.css';
 
 function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
