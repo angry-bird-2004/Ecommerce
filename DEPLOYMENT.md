@@ -8,7 +8,8 @@ to the directory shown below. Do not deploy from the repository root.
 - API: `https://ecombackend-ochre-rho.vercel.app`
 
 The storefront and admin projects include SPA rewrites for client-side routes.
-The backend exposes its Express app as a Vercel Function at `/api/*`.
+The backend rewrites every `/api/*` URL to one Vercel Function, which forwards
+the original path to Express so routes with multiple path segments work.
 The API accepts the configured storefront origin and storefront Vercel preview
 deployments; set `FRONTEND_URL` to the production storefront URL (or a
 comma-separated list of trusted storefront origins) when using a custom domain.
