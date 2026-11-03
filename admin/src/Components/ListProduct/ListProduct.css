@@ -18,7 +18,7 @@
 /* Header Row */
 .listproduct-format-main {
   display: grid;
-  grid-template-columns: 80px minmax(180px, 1fr) 100px 100px 100px 150px;
+  grid-template-columns: 64px minmax(140px, 1fr) 92px 92px 82px minmax(100px, 1fr) 130px;
   align-items: center;
   font-weight: 600;
   font-size: 15px;
@@ -117,6 +117,12 @@
   font-size: 14px;
 }
 
+.listproduct-edit-help {
+  color: #667085;
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
 .listproduct-edit-form input,
 .listproduct-edit-form select,
 .listproduct-edit-form textarea {
@@ -163,6 +169,40 @@
   cursor: pointer;
   font: inherit;
   font-size: 0.82rem;
+}
+
+.listproduct-image-upload {
+  display: grid;
+  gap: 4px;
+  color: #344054;
+  font-size: 0.82rem;
+}
+
+.listproduct-image-upload input {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  font-size: 0.78rem;
+}
+
+.listproduct-edit-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.listproduct-edit-image {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.listproduct-edit-image img {
+  width: 76px;
+  height: 76px;
+  border-radius: 6px;
+  object-fit: cover;
 }
 
 .listproduct-edit-row {
@@ -260,7 +300,7 @@
 /* Responsive design */
 @media (max-width: 900px) {
   .listproduct-format-main {
-    grid-template-columns: 60px minmax(130px, 1fr) 75px 75px 75px 125px;
+    grid-template-columns: 52px minmax(115px, 1fr) 75px 75px 65px minmax(90px, 1fr) 112px;
     font-size: 13px;
   }
 

@@ -47,6 +47,18 @@ management require the admin password; the admin session expires after eight
 hours. Older product and order image URLs that point to `localhost` are served
 from the checked-in `backend/upload/images` assets through the API.
 
+Admins can also select **Edit bill** directly from a confirmed COD order in the
+order list to change individual product prices, the order-wide discount, and
+shipping. Each prior bill total and product-price snapshot is kept in the
+order's adjustment history. Confirmed orders paid by card, and COD orders that
+have moved beyond the confirmed status, cannot be repriced.
+
+Shipping charges and the order-wide discount are stored in MongoDB and managed
+from the admin **Shipping & Discounts** page. Product-level discounts are set
+by entering a regular price and a lower sale price, or by applying a discount
+percentage when adding or editing a product. Deploy the API before the frontends
+so `/api/store-settings` is available for storefront totals and admin updates.
+
 ## Before deploying
 
 1. Rotate the MongoDB password and any other credentials that were ever stored
@@ -61,8 +73,10 @@ from the checked-in `backend/upload/images` assets through the API.
    projects after changing them.
 4. Deploy the API, then verify
    `https://ecombackend-ochre-rho.vercel.app/api/health` returns HTTP 200 and
-   `{"success":true,"server":"running","database":"connected"}`. Then test
-   storefront and admin routes, sign-in, product image upload, and checkout.
+   `{"success":true,"server":"running","database":"connected"}`. Also verify
+   `/api/store-settings` returns the current shipping and discount settings.
+   Then deploy the storefront and admin and test sign-in, product image upload,
+   product discounts, shipping totals, and checkout.
 
 Vercel's deployments are serverless; the API does not listen on a fixed port.
 Local development still uses `npm start`/`npm run dev` for the frontends and

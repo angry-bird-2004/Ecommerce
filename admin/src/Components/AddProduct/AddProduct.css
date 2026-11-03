@@ -126,10 +126,14 @@
     margin: 0;
 }
 .addproduct-price{
-    display: flex;
-    gap: 20px;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
     margin: 18px 0;
+}
+.addproduct-price .addprodcut-itemfield{
+    min-width: 0;
+    margin-bottom: 0;
 }
 .addproduct-selector{
     padding: 10px;

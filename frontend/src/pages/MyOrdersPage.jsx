@@ -240,6 +240,21 @@ const MyOrdersPage = () => {
                 </div>
                 
                 <div className="order-total">
+                  {Number.isFinite(Number(order.subtotal)) && (
+                    <p><strong>Subtotal:</strong> Rs. {order.subtotal}</p>
+                  )}
+                  {Number(order.productDiscount) > 0 && (
+                    <p><strong>Product savings:</strong> − Rs. {order.productDiscount}</p>
+                  )}
+                  {Number(order.orderDiscountAmount) > 0 && (
+                    <p>
+                      <strong>Order discount ({order.orderDiscountPercent}%):</strong>
+                      {' '}− Rs. {order.orderDiscountAmount}
+                    </p>
+                  )}
+                  {Number.isFinite(Number(order.shippingFee)) && (
+                    <p><strong>Shipping:</strong> {Number(order.shippingFee) ? `Rs. ${order.shippingFee}` : 'Free'}</p>
+                  )}
                   <p><strong>Total Amount:</strong> Rs. {order.totalPrice}</p>
                 </div>
               </div>

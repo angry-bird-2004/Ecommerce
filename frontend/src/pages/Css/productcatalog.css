@@ -31,6 +31,32 @@
   text-transform: capitalize;
 }
 
+.catalog-category-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0 0 24px;
+}
+
+.catalog-category-picker label {
+  display: grid;
+  gap: 6px;
+  min-width: min(100%, 220px);
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.catalog-category-picker select {
+  min-height: 42px;
+  padding: 8px 36px 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--surface-color);
+  color: var(--text-color);
+  font: inherit;
+}
+
 .catalog-layout,
 .catalog-main {
   display: block;

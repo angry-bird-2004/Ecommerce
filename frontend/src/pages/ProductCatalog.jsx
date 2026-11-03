@@ -22,7 +22,7 @@ const ProductCatalog = ({ banner, category }) => {
     categoriesError,
     loadCategories,
   } = useContext(ShopContext);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const search = searchParams.get('search') || '';
   const selectedCategory = searchParams.get('category') || category || 'all';
   const selectedSubcategory = searchParams.get('subcategory') || '';
@@ -74,6 +74,36 @@ const ProductCatalog = ({ banner, category }) => {
   }, [all_products, managedCategories]);
   const selectedCategoryInfo = categories.find((entry) => entry.slug === selectedCategory);
 
+  const chooseCategory = (nextCategory) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (nextCategory === 'all') {
+        next.delete('category');
+      } else {
+        next.set('category', nextCategory);
+      }
+      next.delete('subcategory');
+      return next;
+    });
+  };
+
+  const chooseSubcategory = (categorySlug, subcategorySlug) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (categorySlug === 'all') {
+        next.delete('category');
+      } else {
+        next.set('category', categorySlug);
+      }
+      if (subcategorySlug) {
+        next.set('subcategory', subcategorySlug);
+      } else {
+        next.delete('subcategory');
+      }
+      return next;
+    });
+  };
+
   const filteredProducts = useMemo(() => {
     return filterAndSortProducts(all_products, {
       search,
@@ -100,7 +130,34 @@ const ProductCatalog = ({ banner, category }) => {
             : 'Shop all products'}
         </h1>
       </header>
-
+      <div className="catalog-category-picker">
+        <label>
+          <span>Category</span>
+          <select
+            value={selectedCategory}
+            onChange={(event) => chooseCategory(event.target.value)}
+          >
+            <option value="all">All products</option>
+            {categories.map((entry) => (
+              <option key={entry.slug} value={entry.slug}>{entry.name}</option>
+            ))}
+          </select>
+        </label>
+        {selectedCategoryInfo?.subcategories.length > 0 && (
+          <label>
+            <span>Subcategory</span>
+            <select
+              value={selectedSubcategory}
+              onChange={(event) => chooseSubcategory(selectedCategory, event.target.value)}
+            >
+              <option value="">All {selectedCategoryInfo.name}</option>
+              {selectedCategoryInfo.subcategories.map((subcategory) => (
+                <option key={subcategory.slug} value={subcategory.slug}>{subcategory.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
       {categoriesLoading && !categories.length && (
         <p className="catalog-taxonomy-loading" role="status">Loading categories…</p>
       )}

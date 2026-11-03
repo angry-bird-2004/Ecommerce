@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiUrl } from '../api';
 import {
+  calculateCartPricing,
   decreaseCartItem,
   getCartAmount,
   getCartItemCount,
@@ -36,6 +37,13 @@ const ShopContextProvider = (props) => {
   const [categories, setCategories] = useState([]);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [categoriesError, setCategoriesError] = useState('');
+  const [storeSettings, setStoreSettings] = useState({
+    shippingFee: 0,
+    freeShippingThreshold: 0,
+    orderDiscountPercent: 0,
+  });
+  const [storeSettingsLoading, setStoreSettingsLoading] = useState(true);
+  const [storeSettingsError, setStoreSettingsError] = useState('');
   const [cartItems, setCartItems] = useState(getDefaultCart);
   const cartRevision = useRef(0);
 
@@ -98,9 +106,37 @@ const ShopContextProvider = (props) => {
     }
   }, []);
 
+  const loadStoreSettings = useCallback(async () => {
+    setStoreSettingsLoading(true);
+    setStoreSettingsError('');
+    try {
+      const response = await fetch(apiUrl('/store-settings'));
+      const data = await response.json();
+      const settings = data?.settings;
+      if (!response.ok || !data.success ||
+          !Number.isFinite(Number(settings?.shippingFee)) || Number(settings.shippingFee) < 0 ||
+          !Number.isFinite(Number(settings?.freeShippingThreshold)) || Number(settings.freeShippingThreshold) < 0 ||
+          !Number.isFinite(Number(settings?.orderDiscountPercent)) ||
+          Number(settings.orderDiscountPercent) < 0 || Number(settings.orderDiscountPercent) > 100) {
+        throw new Error(data.message || `Store settings request failed (${response.status})`);
+      }
+      setStoreSettings({
+        shippingFee: Number(settings.shippingFee),
+        freeShippingThreshold: Number(settings.freeShippingThreshold),
+        orderDiscountPercent: Number(settings.orderDiscountPercent),
+      });
+    } catch (error) {
+      console.error('Error fetching store settings:', error);
+      setStoreSettingsError(error.message || 'Could not load shipping and discount settings');
+    } finally {
+      setStoreSettingsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadProducts();
     loadCategories();
+    loadStoreSettings();
 
     if (localStorage.getItem('auth-token')) {
       const requestRevision = cartRevision.current;
@@ -129,7 +165,7 @@ const ShopContextProvider = (props) => {
         })
         .catch((error) => console.error('Error fetching cart:', error));
     }
-  }, [loadCategories, loadProducts]);
+  }, [loadCategories, loadProducts, loadStoreSettings]);
 
   useEffect(() => {
     localStorage.setItem('cartItems', JSON.stringify(normalizeCart(cartItems)));
@@ -276,6 +312,10 @@ const ShopContextProvider = (props) => {
     return getCartAmount(cartItems, all_product);
   }, [all_product, cartItems]);
 
+  const getCartPricing = useCallback(() => (
+    calculateCartPricing(cartItems, all_product, storeSettings)
+  ), [all_product, cartItems, storeSettings]);
+
   const getTotalCartItems = useCallback(() => {
     return getCartItemCount(normalizeCart(cartItems));
   }, [cartItems]);
@@ -296,6 +336,10 @@ const ShopContextProvider = (props) => {
       categoriesLoading,
       categoriesError,
       loadCategories,
+      storeSettings,
+      storeSettingsLoading,
+      storeSettingsError,
+      loadStoreSettings,
       cartItems,
       addToCart,
       removeFromToCart,
@@ -303,10 +347,11 @@ const ShopContextProvider = (props) => {
       clearCart,
       syncCart,
       getTotalCartAmount,
+      getCartPricing,
       getTotalCartItems,
       debugCart,
     }),
-    [addToCart, all_product, cartItems, categories, categoriesError, categoriesLoading, clearCart, debugCart, deleteFromCart, getTotalCartAmount, getTotalCartItems, loadCategories, loadProducts, productsError, productsLoading, removeFromToCart, syncCart]
+    [addToCart, all_product, cartItems, categories, categoriesError, categoriesLoading, clearCart, debugCart, deleteFromCart, getCartPricing, getTotalCartAmount, getTotalCartItems, loadCategories, loadProducts, loadStoreSettings, productsError, productsLoading, removeFromToCart, storeSettings, storeSettingsError, storeSettingsLoading, syncCart]
   );
 
   return <ShopContext.Provider value={contextValue}>{props.children}</ShopContext.Provider>;

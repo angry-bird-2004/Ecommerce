@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import add_product_icon from '../../assets/Product_Cart.svg'
 import list_product_icon from '../../assets/Product_list_icon.svg'
 import order_update_icon from '../../assets/order.png'
-import { FiLayers } from 'react-icons/fi';
+import { FiLayers, FiSettings } from 'react-icons/fi';
 // import { FaClipboardList } from "react-icons/fa";
 
 const Sidebar = () => {
@@ -26,6 +26,12 @@ const Sidebar = () => {
       <div className="Sidebar-item">
         <FiLayers aria-hidden="true" />
         <p>Categories</p>
+      </div>
+    </Link>
+    <Link to={'/settings'} style={{ textDecoration: 'none' }}>
+      <div className="Sidebar-item">
+        <FiSettings aria-hidden="true" />
+        <p>Shipping &amp; Discounts</p>
       </div>
     </Link>
 

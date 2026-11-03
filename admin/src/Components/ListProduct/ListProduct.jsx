@@ -4,6 +4,9 @@ import { ImCross } from 'react-icons/im';
 import { FiEdit2 } from 'react-icons/fi';
 import { adminFetch, apiUrl } from '../../api';
 
+const MAX_IMAGE_SIZE = 4 * 1024 * 1024;
+const MAX_IMAGES = 10;
+
 const readResponse = async (response) => {
   const data = await response.json();
   if (!response.ok || data.success === false) {
@@ -18,8 +21,16 @@ const ListProduct = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [editingProduct, setEditingProduct] = useState(null);
+  const [editImageFiles, setEditImageFiles] = useState([]);
+  const [editImagePreviewUrls, setEditImagePreviewUrls] = useState([]);
   const [categories, setCategories] = useState([]);
   const [success, setSuccess] = useState('');
+
+  useEffect(() => {
+    const urls = editImageFiles.map((file) => URL.createObjectURL(file));
+    setEditImagePreviewUrls(urls);
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [editImageFiles]);
 
   const fetchInfo = async () => {
     setLoading(true);
@@ -75,17 +86,46 @@ const ListProduct = () => {
     event.preventDefault();
     if (!editingProduct) return;
 
+    const currentImages = (editingProduct.images || [])
+      .filter((image) => typeof image === 'string' && image.trim());
+    if (currentImages.length + editImageFiles.length > MAX_IMAGES) {
+      setError(`Choose no more than ${MAX_IMAGES} images`);
+      return;
+    }
+    if (!currentImages.length && !editImageFiles.length) {
+      setError('Choose at least one product image');
+      return;
+    }
+
     setSaving(true);
     setError('');
     setSuccess('');
     try {
+      const uploadedImageUrls = [];
+      for (const imageFile of editImageFiles) {
+        const uploadForm = new FormData();
+        uploadForm.append('product', imageFile);
+        const uploadResponse = await adminFetch('/upload', {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: uploadForm,
+        });
+        const uploadData = await uploadResponse.json();
+        if (!uploadResponse.ok || !uploadData.success ||
+            !Array.isArray(uploadData.image_urls) || uploadData.image_urls.length !== 1) {
+          throw new Error(uploadData.message || 'Image upload failed');
+        }
+        uploadedImageUrls.push(uploadData.image_urls[0]);
+      }
+
+      const images = [...currentImages, ...uploadedImageUrls];
       const response = await adminFetch(`/updateproduct/${editingProduct.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: editingProduct.name,
-          image: editingProduct.image,
-          images: editingProduct.images?.length ? editingProduct.images : [editingProduct.image],
+          image: images[0],
+          images,
           category: editingProduct.category,
           subcategory: editingProduct.subcategory || '',
           new_price: editingProduct.new_price,
@@ -104,6 +144,7 @@ const ListProduct = () => {
         products.map((product) => product.id === data.product.id ? data.product : product)
       );
       setEditingProduct(null);
+      setEditImageFiles([]);
       setSuccess('Product changes saved');
     } catch (requestError) {
       console.error('Error updating product:', requestError);
@@ -135,14 +176,71 @@ const ListProduct = () => {
 
   const updateEditField = (event) => {
     const { name, value } = event.target;
-    setEditingProduct((product) => ({
-      ...product,
-      [name]: value,
-      ...(name === 'category' ? { subcategory: '' } : {}),
-      ...(name === 'image' ? {
-        images: [value, ...(product.images || []).slice(1)],
-      } : {}),
-    }));
+    setEditingProduct((product) => {
+      if (name === 'discountPercent') {
+        const regularPrice = Number(product.old_price);
+        const percent = Number(value);
+        return {
+          ...product,
+          discountPercent: value,
+          ...(Number.isFinite(regularPrice) && regularPrice >= 0
+            ? {
+              new_price: value === ''
+                ? regularPrice.toFixed(2)
+                : Number.isFinite(percent) && percent >= 0 && percent <= 100
+                  ? (regularPrice * (1 - percent / 100)).toFixed(2)
+                  : product.new_price,
+            }
+            : {}),
+        };
+      }
+
+      return {
+        ...product,
+        [name]: value,
+        ...(name === 'old_price' && value === '' ? { discountPercent: '' } : {}),
+        ...(name === 'old_price' && value !== '' && product.discountPercent !== '' &&
+          Number.isFinite(Number(value)) && Number.isFinite(Number(product.discountPercent))
+          ? {
+            new_price: (Number(value) * (1 - Number(product.discountPercent) / 100)).toFixed(2),
+          }
+          : {}),
+        ...(name === 'new_price' ? { discountPercent: '' } : {}),
+        ...(name === 'category' ? { subcategory: '' } : {}),
+        ...(name === 'image' ? {
+          images: [value, ...(product.images || []).slice(1)],
+        } : {}),
+      };
+    });
+  };
+
+  const editImageHandler = (event) => {
+    const selectedFiles = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (!selectedFiles.length) return;
+
+    if ((editingProduct?.images?.length || 0) + editImageFiles.length + selectedFiles.length > MAX_IMAGES) {
+      setError(`Choose no more than ${MAX_IMAGES} images`);
+      return;
+    }
+    if (selectedFiles.some((file) => !file.type.startsWith('image/'))) {
+      setError('Choose image files only');
+      return;
+    }
+    if (selectedFiles.some((file) => file.size > MAX_IMAGE_SIZE)) {
+      setError('Each image must be 4 MB or smaller');
+      return;
+    }
+
+    setError('');
+    setEditImageFiles((files) => [...files, ...selectedFiles]);
+  };
+
+  const removeEditImage = (index) => {
+    setEditingProduct((product) => {
+      const images = (product.images || []).filter((_, imageIndex) => imageIndex !== index);
+      return { ...product, images, image: images[0] || '' };
+    });
   };
 
   const editCategory = categories.find((category) => category.slug === editingProduct?.category);
@@ -160,8 +258,9 @@ const ListProduct = () => {
       <div className="listproduct-format-main">
         <p>Product</p>
         <p>Title</p>
-        <p>Old price</p>
-        <p>New price</p>
+        <p>Regular price</p>
+        <p>Sale price</p>
+        <p>Discount</p>
         <p>Category</p>
         <p>Actions</p>
       </div>
@@ -177,6 +276,11 @@ const ListProduct = () => {
             <p data-label="Product name">{product.name}</p>
             <p data-label="Regular price">PKR {product.old_price}</p>
             <p data-label="Sale price">PKR {product.new_price}</p>
+            <p data-label="Product discount">
+              {Number(product.old_price) > Number(product.new_price) && Number(product.old_price) > 0
+                ? `${Math.round((Number(product.old_price) - Number(product.new_price)) / Number(product.old_price) * 10000) / 100}% off`
+                : '—'}
+            </p>
             <p data-label="Category">
               {categoryName(product.category)}
               {product.subcategory && ` / ${subcategoryName(product.category, product.subcategory)}`}
@@ -187,8 +291,15 @@ const ListProduct = () => {
                 className="listproduct-edit"
                 onClick={() => {
                   setSuccess('');
+                  setEditImageFiles([]);
+                  const regularPrice = Number(product.old_price);
+                  const salePrice = Number(product.new_price);
                   setEditingProduct({
                     ...product,
+                    images: product.images?.length ? [...product.images] : [product.image].filter(Boolean),
+                    discountPercent: regularPrice > salePrice && regularPrice > 0
+                      ? String(Math.round((regularPrice - salePrice) / regularPrice * 10000) / 100)
+                      : '',
                     variants: (product.variants || []).map((variant) => ({ ...variant })),
                     specifications: (product.specifications || []).map((specification) => ({ ...specification })),
                   });
@@ -221,9 +332,58 @@ const ListProduct = () => {
               <input name="name" value={editingProduct.name} onChange={updateEditField} required maxLength="120" />
             </label>
             <label>
-              Image URL
-              <input name="image" value={editingProduct.image} onChange={updateEditField} required />
+              Primary image URL
+              <input
+                name="image"
+                value={editingProduct.image || ''}
+                onChange={updateEditField}
+                required={!editImageFiles.length && !editingProduct.images.length}
+              />
             </label>
+            <section className="listproduct-edit-options" aria-labelledby="edit-images-title">
+              <div className="listproduct-edit-section-heading">
+                <h3 id="edit-images-title">Product pictures (up to {MAX_IMAGES})</h3>
+                <label className="listproduct-image-upload">
+                  Add pictures
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={editImageHandler}
+                    disabled={editingProduct.images.length + editImageFiles.length >= MAX_IMAGES}
+                  />
+                </label>
+              </div>
+              <p className="listproduct-edit-help">Image files must be 4 MB or smaller.</p>
+              <div className="listproduct-edit-images">
+                {editingProduct.images.map((image, index) => (
+                  <div className="listproduct-edit-image" key={`${image}-${index}`}>
+                    <img src={image} alt={`Product picture ${index + 1}`} />
+                    <button
+                      type="button"
+                      className="listproduct-row-remove"
+                      onClick={() => removeEditImage(index)}
+                      aria-label={`Remove product picture ${index + 1}`}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+                {editImageFiles.map((file, index) => (
+                  <div className="listproduct-edit-image" key={`${file.name}-${file.lastModified}-${index}`}>
+                    <img src={editImagePreviewUrls[index] || undefined} alt={`New product picture ${index + 1}`} />
+                    <button
+                      type="button"
+                      className="listproduct-row-remove"
+                      onClick={() => setEditImageFiles((files) => files.filter((_, fileIndex) => fileIndex !== index))}
+                      aria-label={`Remove new product picture ${index + 1}`}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
             <label>
               Description
               <textarea
@@ -256,14 +416,30 @@ const ListProduct = () => {
             )}
             <div className="listproduct-edit-prices">
               <label>
-                Regular price
+                Regular price (compare-at)
                 <input name="old_price" type="number" min="0" step="0.01" value={editingProduct.old_price} onChange={updateEditField} required />
               </label>
               <label>
-                Sale price
+                Sale price (before order-wide discount)
                 <input name="new_price" type="number" min="0" step="0.01" value={editingProduct.new_price} onChange={updateEditField} required />
               </label>
             </div>
+            <label>
+              Product discount (%)
+              <input
+                name="discountPercent"
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                value={editingProduct.discountPercent ?? ''}
+                onChange={updateEditField}
+                disabled={!editingProduct.old_price}
+              />
+              <span className="listproduct-edit-help">
+                Enter a regular price first, or set a sale price directly.
+              </span>
+            </label>
             <label>
               Base stock
               <input name="stock" type="number" min="0" step="1" value={editingProduct.stock ?? 0} onChange={updateEditField} required />
@@ -307,7 +483,16 @@ const ListProduct = () => {
               ))}
             </section>
             <div className="listproduct-edit-actions">
-              <button type="button" onClick={() => setEditingProduct(null)} disabled={saving}>Cancel</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingProduct(null);
+                  setEditImageFiles([]);
+                }}
+                disabled={saving}
+              >
+                Cancel
+              </button>
               <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
             </div>
           </form>

@@ -12,6 +12,11 @@ const multer = require('multer');
 const cors = require('cors');
 const { decreaseCartItem, removeCartItem } = require('./cart-utils');
 const { buildOrderSnapshot } = require('./order-utils');
+const {
+  DEFAULT_STORE_SETTINGS,
+  calculateOrderPricing,
+  normalizeStoreSettings,
+} = require('./pricing-utils');
 const { encodeCartKey, normalizeProductOptions, parseCartKey } = require('./catalog-utils');
 const { rewriteLegacyImageUrls } = require('./image-utils');
 
@@ -292,6 +297,74 @@ const Category = mongoose.model('Category', new mongoose.Schema({
     slug: { type: String, required: true },
   }],
 }));
+const StoreSettings = mongoose.model('StoreSettings', new mongoose.Schema({
+  key: { type: String, required: true, unique: true, default: 'store' },
+  shippingFee: { type: Number, required: true, min: 0, default: DEFAULT_STORE_SETTINGS.shippingFee },
+  freeShippingThreshold: {
+    type: Number,
+    required: true,
+    min: 0,
+    default: DEFAULT_STORE_SETTINGS.freeShippingThreshold,
+  },
+  orderDiscountPercent: {
+    type: Number,
+    required: true,
+    min: 0,
+    max: 100,
+    default: DEFAULT_STORE_SETTINGS.orderDiscountPercent,
+  },
+}, { timestamps: true }));
+
+const getStoreSettings = async () => {
+  const savedSettings = await StoreSettings.findOne({ key: 'store' }).lean();
+  return {
+    ...DEFAULT_STORE_SETTINGS,
+    ...(savedSettings || {}),
+  };
+};
+
+app.get('/store-settings', async (req, res) => {
+  try {
+    const settings = await getStoreSettings();
+    res.json({
+      success: true,
+      settings: {
+        shippingFee: settings.shippingFee,
+        freeShippingThreshold: settings.freeShippingThreshold,
+        orderDiscountPercent: settings.orderDiscountPercent,
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching store settings:', error);
+    res.status(500).json({ success: false, message: 'Could not load store settings' });
+  }
+});
+
+app.put('/store-settings', fetchAdmin, async (req, res) => {
+  try {
+    const settings = normalizeStoreSettings(req.body);
+    const savedSettings = await StoreSettings.findOneAndUpdate(
+      { key: 'store' },
+      { $set: settings, $setOnInsert: { key: 'store' } },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+    ).lean();
+    res.json({
+      success: true,
+      settings: {
+        shippingFee: savedSettings.shippingFee,
+        freeShippingThreshold: savedSettings.freeShippingThreshold,
+        orderDiscountPercent: savedSettings.orderDiscountPercent,
+      },
+    });
+  } catch (error) {
+    console.error('Error updating store settings:', error);
+    res.status(error.status || 500).json({
+      success: false,
+      message: error.status ? error.message : 'Could not save store settings',
+    });
+  }
+});
+
 const createSlug = (value) => value
   .trim()
   .toLowerCase()
@@ -714,13 +787,38 @@ const Order = mongoose.model("Order", {
       productId: Number,
       name: String,
       price: Number,
+      regularPrice: Number,
+      discountPercent: Number,
+      productDiscount: Number,
       quantity: Number,
       image: String,
       variant: String,
       size: String
     }
   ],
+  subtotal: Number,
+  productDiscount: Number,
+  discountedSubtotal: Number,
+  orderDiscountPercent: Number,
+  orderDiscountAmount: Number,
+  shippingFee: Number,
   totalPrice: Number,
+  pricingAdjustments: [{
+    subtotal: Number,
+    productDiscount: Number,
+    orderDiscountPercent: Number,
+    orderDiscountAmount: Number,
+    shippingFee: Number,
+    totalPrice: Number,
+    products: [{
+      productId: Number,
+      price: Number,
+      regularPrice: Number,
+      productDiscount: Number,
+      quantity: Number,
+    }],
+    updatedAt: { type: Date, default: Date.now },
+  }],
   status: { type: String, default: "Pending" },
   date: { type: Date, default: Date.now },
 });
@@ -737,6 +835,15 @@ const getOrderSnapshot = async (cartData) => {
     product.purchaseMode = purchaseModes.get(product.category) || 'checkout';
   });
   return buildOrderSnapshot(cartData, products);
+};
+
+const getPricedOrderSnapshot = async (cartData) => {
+  const snapshot = await getOrderSnapshot(cartData);
+  const settings = await getStoreSettings();
+  return {
+    products: snapshot.products,
+    ...calculateOrderPricing(snapshot.products, settings),
+  };
 };
 
 // Signup API
@@ -1270,7 +1377,8 @@ app.post("/placeorder", fetchUser, async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    const { products: orderProducts, totalPrice } = await getOrderSnapshot(user.cartData);
+    const pricing = await getPricedOrderSnapshot(user.cartData);
+    const { products: orderProducts, totalPrice } = pricing;
 
     const { name, phone, address, city, paymentMethod, cardHolder, cardNumber, expiryDate, cvc } = req.body;
 
@@ -1289,6 +1397,12 @@ app.post("/placeorder", fetchUser, async (req, res) => {
       city: city.trim(),
       paymentMethod: 'cod',
       products: orderProducts,
+      subtotal: pricing.subtotal,
+      productDiscount: pricing.productDiscount,
+      discountedSubtotal: pricing.discountedSubtotal,
+      orderDiscountPercent: pricing.orderDiscountPercent,
+      orderDiscountAmount: pricing.orderDiscountAmount,
+      shippingFee: pricing.shippingFee,
       totalPrice,
       status: "Confirmed",
     });
@@ -1334,7 +1448,7 @@ app.post("/create-payment-intent", fetchUser, async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    const { totalPrice } = await getOrderSnapshot(user.cartData);
+    const { totalPrice } = await getPricedOrderSnapshot(user.cartData);
     const amountInMinorUnits = Math.round(totalPrice * 100);
     if (amountInMinorUnits < 50) {
       return res.status(400).json({ success: false, message: "Order total is below the card-payment minimum" });
@@ -1420,7 +1534,8 @@ app.post("/confirm-payment", fetchUser, async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    const { products: orderProducts, totalPrice } = await getOrderSnapshot(user.cartData);
+    const pricing = await getPricedOrderSnapshot(user.cartData);
+    const { products: orderProducts, totalPrice } = pricing;
     const expectedAmount = Math.round(totalPrice * 100);
     if (paymentIntent.amount_received !== expectedAmount || paymentIntent.currency !== 'pkr') {
       return res.status(409).json({
@@ -1447,6 +1562,12 @@ app.post("/confirm-payment", fetchUser, async (req, res) => {
       paymentMethod: "card",
       stripePaymentIntentId: paymentIntentId,
       products: orderProducts,
+      subtotal: pricing.subtotal,
+      productDiscount: pricing.productDiscount,
+      discountedSubtotal: pricing.discountedSubtotal,
+      orderDiscountPercent: pricing.orderDiscountPercent,
+      orderDiscountAmount: pricing.orderDiscountAmount,
+      shippingFee: pricing.shippingFee,
       totalPrice,
       status: "Confirmed",
     });
@@ -1492,7 +1613,8 @@ app.post("/create-checkout-session", fetchUser, async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    const { products: orderProducts, totalPrice } = await getOrderSnapshot(user.cartData || {});
+    const pricing = await getPricedOrderSnapshot(user.cartData || {});
+    const { products: orderProducts, totalPrice } = pricing;
     const line_items = orderProducts.map((item) => {
       const optionLabel = item.variant || item.size;
       return {
@@ -1516,15 +1638,41 @@ app.post("/create-checkout-session", fetchUser, async (req, res) => {
       city: city || "Online Payment",
       paymentMethod: "Stripe",
       products: orderProducts,
+      subtotal: pricing.subtotal,
+      productDiscount: pricing.productDiscount,
+      discountedSubtotal: pricing.discountedSubtotal,
+      orderDiscountPercent: pricing.orderDiscountPercent,
+      orderDiscountAmount: pricing.orderDiscountAmount,
+      shippingFee: pricing.shippingFee,
       totalPrice: totalPrice,
       status: "Payment Pending"
     });
 
     await tempOrder.save();
 
+    const discounts = pricing.orderDiscountPercent > 0
+      ? [{
+        coupon: (await stripe.coupons.create({
+          percent_off: pricing.orderDiscountPercent,
+          duration: 'once',
+          name: `Store discount ${pricing.orderDiscountPercent}%`,
+        })).id,
+      }]
+      : [];
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ["card"],
       line_items,
+      ...(discounts.length ? { discounts } : {}),
+      ...(pricing.shippingFee > 0 ? {
+        shipping_address_collection: { allowed_countries: ['PK'] },
+        shipping_options: [{
+          shipping_rate_data: {
+            type: 'fixed_amount',
+            fixed_amount: { amount: Math.round(pricing.shippingFee * 100), currency: 'pkr' },
+            display_name: 'Shipping',
+          },
+        }],
+      } : {}),
       mode: "payment",
       success_url: `${FRONTEND_URL.replace(/\/+$/, '')}/success?session_id={CHECKOUT_SESSION_ID}&order_id=${tempOrder._id}`,
       cancel_url: `${FRONTEND_URL.replace(/\/+$/, '')}/checkout?payment=cancelled`,
@@ -1691,6 +1839,126 @@ app.put("/admin/update-order-status/:orderId", fetchAdmin, async (req, res) => {
       message: "Failed to update order status",
       error: error.message
     });
+  }
+});
+
+app.put("/admin/order/:orderId/pricing", fetchAdmin, async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    if (!mongoose.isValidObjectId(orderId)) {
+      return res.status(400).json({ success: false, message: 'A valid order ID is required' });
+    }
+
+    const orderDiscountPercent = req.body?.orderDiscountPercent;
+    const shippingFee = req.body?.shippingFee;
+    const submittedProducts = req.body?.products;
+    if ([orderDiscountPercent, shippingFee].some((value) =>
+      (typeof value !== 'number' && typeof value !== 'string') ||
+      (typeof value === 'string' && !value.trim()) ||
+      !Number.isFinite(Number(value)) || Number(value) < 0
+    ) || Number(orderDiscountPercent) > 100 || !Array.isArray(submittedProducts)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter valid product prices, a shipping fee of 0 or more, and an order discount from 0 to 100%',
+      });
+    }
+
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+    if (order.paymentMethod !== 'cod' || order.status !== 'Confirmed') {
+      return res.status(409).json({
+        success: false,
+        message: 'Only confirmed cash-on-delivery orders can have their bill adjusted',
+      });
+    }
+
+    if (submittedProducts.length !== order.products.length) {
+      return res.status(400).json({ success: false, message: 'Every ordered product needs a price' });
+    }
+
+    const seenProductIndexes = new Set();
+    const updatedProducts = order.products.map((product, index) => {
+      const submitted = submittedProducts.find((entry) => entry?.index === index);
+      if (!submitted || seenProductIndexes.has(index) ||
+          (typeof submitted.price !== 'number' && typeof submitted.price !== 'string') ||
+          (typeof submitted.price === 'string' && !submitted.price.trim()) ||
+          !Number.isFinite(Number(submitted.price)) || Number(submitted.price) < 0) {
+        return null;
+      }
+      seenProductIndexes.add(index);
+      const price = Math.round(Number(submitted.price) * 100) / 100;
+      const previousRegularPrice = Number(product.regularPrice ?? product.price);
+      const regularPrice = Math.max(previousRegularPrice, price);
+      const productDiscount = Math.round(Math.max(0, regularPrice - price) * product.quantity * 100) / 100;
+      return {
+        product,
+        price,
+        regularPrice,
+        productDiscount,
+      };
+    });
+    if (updatedProducts.some((entry) => !entry)) {
+      return res.status(400).json({ success: false, message: 'Enter a valid price for every ordered product' });
+    }
+
+    const products = order.products.map((product) => ({
+      price: Number(product.price),
+      regularPrice: Number(product.regularPrice ?? product.price),
+      quantity: Number(product.quantity),
+    }));
+    updatedProducts.forEach((updated, index) => {
+      products[index] = {
+        price: updated.price,
+        regularPrice: updated.regularPrice,
+        quantity: Number(updated.product.quantity),
+      };
+    });
+    const pricing = calculateOrderPricing(products, {
+      shippingFee: Number(shippingFee),
+      freeShippingThreshold: 0,
+      orderDiscountPercent: Number(orderDiscountPercent),
+    });
+
+    order.pricingAdjustments = order.pricingAdjustments || [];
+    order.pricingAdjustments.push({
+      subtotal: order.subtotal ?? pricing.subtotal,
+      productDiscount: order.productDiscount ?? pricing.productDiscount,
+      orderDiscountPercent: Number(order.orderDiscountPercent || 0),
+      orderDiscountAmount: Number(order.orderDiscountAmount || 0),
+      shippingFee: Number(order.shippingFee || 0),
+      totalPrice: Number(order.totalPrice || 0),
+      products: order.products.map((product) => ({
+        productId: product.productId,
+        price: product.price,
+        regularPrice: product.regularPrice ?? product.price,
+        productDiscount: product.productDiscount || 0,
+        quantity: product.quantity,
+      })),
+      updatedAt: new Date(),
+    });
+    updatedProducts.forEach(({ product, price, regularPrice, productDiscount }) => {
+      product.price = price;
+      product.regularPrice = regularPrice;
+      product.discountPercent = regularPrice > 0
+        ? Math.round((regularPrice - price) / regularPrice * 10000) / 100
+        : 0;
+      product.productDiscount = productDiscount;
+    });
+    order.subtotal = pricing.subtotal;
+    order.productDiscount = pricing.productDiscount;
+    order.discountedSubtotal = pricing.discountedSubtotal;
+    order.orderDiscountPercent = pricing.orderDiscountPercent;
+    order.orderDiscountAmount = pricing.orderDiscountAmount;
+    order.shippingFee = pricing.shippingFee;
+    order.totalPrice = pricing.totalPrice;
+    await order.save();
+
+    res.json({ success: true, message: 'Confirmed order bill updated', order });
+  } catch (error) {
+    console.error('Error adjusting confirmed order pricing:', error);
+    res.status(500).json({ success: false, message: 'Could not adjust order pricing' });
   }
 });
 

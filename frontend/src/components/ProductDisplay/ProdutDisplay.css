@@ -147,6 +147,15 @@
   color: #e63946;
 }
 
+.productdisplay_discount-badge {
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: #fff0f1;
+  color: #c62837;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
 /* Description */
 .productdisplay_right-description {
   font-size: 15px;

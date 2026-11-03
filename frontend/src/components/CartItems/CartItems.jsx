@@ -13,10 +13,13 @@ const CartItems = () => {
     productsError,
     productsLoading,
     loadProducts,
+    loadStoreSettings,
     addToCart,
     removeFromToCart,
     deleteFromCart,
-    getTotalCartAmount,
+    getCartPricing,
+    storeSettingsLoading,
+    storeSettingsError,
   } = useContext(ShopContext);
   const navigate = useNavigate();
   const [updatingCartKey, setUpdatingCartKey] = React.useState('');
@@ -47,6 +50,7 @@ const CartItems = () => {
   };
 
   const cartItemsWithDetails = getCartItemsWithDetails();
+  const pricing = getCartPricing();
 
   return (
     <div className='cartitems'>
@@ -89,7 +93,12 @@ const CartItems = () => {
               <img loading="lazy" decoding="async" src={item.product.image} alt={item.product.name} className='carticon-product-icon' />
               <p>{item.product.name}</p>
               <p className="cart-item-size-display">{item.variantLabel}</p>
-              <p>PKR {item.product.new_price}</p>
+              <p>
+                PKR {item.product.new_price}
+                {Number(item.product.old_price) > Number(item.product.new_price) && (
+                  <span className="cart-item-old-price">PKR {item.product.old_price}</span>
+                )}
+              </p>
               <div className="cart-quantity-control" role="group" aria-label={`Quantity for ${item.product.name}`}>
                 <button
                   type="button"
@@ -156,21 +165,47 @@ const CartItems = () => {
       
       <div className="cartitem-down">
         <div className="cartitem-total">
-          <h1>Cart Total</h1>
+          <h1>Order Total</h1>
+          {storeSettingsError && (
+              <div className="cart-pricing-error" role="alert">
+                <span>{storeSettingsError}</span>
+                <button type="button" onClick={loadStoreSettings} disabled={storeSettingsLoading}>
+                  {storeSettingsLoading ? 'Retrying…' : 'Retry'}
+                </button>
+              </div>
+          )}
           <div>
-            <div className="cartitem-total-item">
+              <div className="cartitem-total-item">
               <p>SUBTOTAL</p>
-              <p>PKR {getTotalCartAmount()}</p>
-            </div>
-            <hr />
-            <div className="cartitem-total-item">
-              <p>Shipping</p>
-              <p>Free</p>
-            </div>
+              <p>PKR {pricing.subtotal}</p>
+              </div>
+              <hr />
+              {pricing.productDiscount > 0 && (
+                <>
+                  <div className="cartitem-total-item cart-discount-total">
+                    <p>Product savings</p>
+                    <p>− PKR {pricing.productDiscount}</p>
+                  </div>
+                  <hr />
+                </>
+              )}
+              {pricing.orderDiscountPercent > 0 && (
+                <>
+                  <div className="cartitem-total-item cart-discount-total">
+                    <p>Order discount ({pricing.orderDiscountPercent}%)</p>
+                    <p>− PKR {pricing.orderDiscountAmount}</p>
+                  </div>
+                  <hr />
+                </>
+              )}
+              <div className="cartitem-total-item">
+                <p>Shipping</p>
+                <p>{pricing.shippingFee ? `PKR ${pricing.shippingFee}` : 'Free'}</p>
+              </div>
             <hr />
             <div className="cartitem-total-item">
               <h3>Total</h3>
-              <h3>PKR {getTotalCartAmount()}</h3>
+              <h3>PKR {pricing.totalPrice}</h3>
             </div>
           </div>
           <button 
@@ -178,7 +213,7 @@ const CartItems = () => {
               localStorage.getItem('auth-token') ? '/checkout' : '/login',
               localStorage.getItem('auth-token') ? undefined : { state: { from: '/checkout' } }
             )}
-            disabled={cartItemsWithDetails.length === 0}
+            disabled={cartItemsWithDetails.length === 0 || storeSettingsLoading || Boolean(storeSettingsError)}
           >
             Proceed To Checkout
           </button>

@@ -59,3 +59,49 @@ export const getCartAmount = (cart = {}, products = []) =>
     const price = Number(product?.new_price);
     return Number.isFinite(price) ? sum + price * quantity : sum;
   }, 0);
+
+export const getProductDiscountPercent = (regularPrice, salePrice) => {
+  const regular = Number(regularPrice);
+  const sale = Number(salePrice);
+  if (!Number.isFinite(regular) || !Number.isFinite(sale) || regular <= 0 || regular <= sale) {
+    return 0;
+  }
+  return Math.round((regular - sale) / regular * 10000) / 100;
+};
+
+export const calculateCartPricing = (cart = {}, products = [], settings = {}) => {
+  const entries = Object.entries(normalizeCart(cart));
+  const discountedSubtotal = entries.reduce((sum, [key, quantity]) => {
+    const parsedKey = parseCartKey(key);
+    const product = parsedKey && products.find((entry) => entry.id === parsedKey.productId);
+    const price = Number(product?.new_price);
+    return Number.isFinite(price) ? sum + price * quantity : sum;
+  }, 0);
+  const productDiscount = entries.reduce((sum, [key, quantity]) => {
+    const parsedKey = parseCartKey(key);
+    const product = parsedKey && products.find((entry) => entry.id === parsedKey.productId);
+    const price = Number(product?.new_price);
+    const regularPrice = Number(product?.old_price);
+    return Number.isFinite(price) && Number.isFinite(regularPrice)
+      ? sum + Math.max(0, regularPrice - price) * quantity
+      : sum;
+  }, 0);
+  const subtotal = discountedSubtotal + productDiscount;
+  const orderDiscountPercent = Number(settings.orderDiscountPercent ?? 0);
+  const configuredShippingFee = Number(settings.shippingFee ?? 0);
+  const freeShippingThreshold = Number(settings.freeShippingThreshold ?? 0);
+  const orderDiscountAmount = Math.round(discountedSubtotal * orderDiscountPercent) / 100;
+  const shippingFee = freeShippingThreshold > 0 && discountedSubtotal >= freeShippingThreshold
+    ? 0
+    : configuredShippingFee;
+
+  return {
+    subtotal: Math.round(subtotal * 100) / 100,
+    productDiscount: Math.round(productDiscount * 100) / 100,
+    discountedSubtotal: Math.round(discountedSubtotal * 100) / 100,
+    orderDiscountPercent,
+    orderDiscountAmount: Math.round(orderDiscountAmount * 100) / 100,
+    shippingFee,
+    totalPrice: Math.round(Math.max(0, discountedSubtotal - orderDiscountAmount + shippingFee) * 100) / 100,
+  };
+};

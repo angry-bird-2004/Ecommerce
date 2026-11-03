@@ -59,11 +59,22 @@ const buildOrderSnapshot = (cartData, products) => {
     if (!Number.isFinite(price) || price < 0) {
       throw createError(`Invalid price for ${product.name}`, 409);
     }
+    const regularPrice = product.old_price === undefined || product.old_price === null
+      ? price
+      : Number(product.old_price);
+    if (!Number.isFinite(regularPrice) || regularPrice < price) {
+      throw createError(`Invalid compare-at price for ${product.name}`, 409);
+    }
 
     return {
       productId: product.id,
       name: product.name,
       price,
+      regularPrice,
+      discountPercent: regularPrice > 0
+        ? Math.round((regularPrice - price) / regularPrice * 10000) / 100
+        : 0,
+      productDiscount: Math.round((regularPrice - price) * item.quantity * 100) / 100,
       quantity: item.quantity,
       image: product.image,
       ...orderOption,

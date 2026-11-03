@@ -6,6 +6,7 @@ import AddProduct from '../../Components/AddProduct/AddProduct'
 import ListProduct from '../../Components/ListProduct/ListProduct'
 import Adminorder from '../../Components/Adminorder'
 import CategoryManager from '../../Components/CategoryManager/CategoryManager'
+import StoreSettings from '../../Components/StoreSettings/StoreSettings'
 import { apiUrl } from '../../api'
 
 const Admin = () => {
@@ -81,6 +82,7 @@ const Admin = () => {
        <Route path='/addproduct' element={<AddProduct/>}/>
        <Route path='/listproduct' element={<ListProduct/>}/>
        <Route path='/categories' element={<CategoryManager/>}/>
+       <Route path='/settings' element={<StoreSettings/>}/>
        <Route path='/adminorder' element={<Adminorder/>}/>
        <Route path='*' element={<Navigate to='/listproduct' replace />} />
      </Routes>

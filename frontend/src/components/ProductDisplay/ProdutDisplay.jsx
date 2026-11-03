@@ -5,6 +5,7 @@ import star_dull_icon from '../Frontend_Assets/star_dull_icon.png'
 import { ShopContext } from '../../context/ShopContext'
 import { toast } from 'react-toastify';
 import { getProductOptions } from '../../utils/catalog';
+import { getProductDiscountPercent } from '../../utils/cart';
 
 const ProdutDisplay = (props) => {
     const { product } = props;
@@ -95,6 +96,11 @@ const ProdutDisplay = (props) => {
                         <div className="productdisplay_right-price-old">PKR {product.old_price}</div>
                     )}
                     <div className="productdisplay_right-price-new">PKR {product.new_price}</div>
+                    {getProductDiscountPercent(product.old_price, product.new_price) > 0 && (
+                        <span className="productdisplay_discount-badge">
+                            {getProductDiscountPercent(product.old_price, product.new_price)}% off
+                        </span>
+                    )}
                 </div>
                 <div className="productdisplay_right-description">
                     {product.description || 'Contact us for more information about this product.'}

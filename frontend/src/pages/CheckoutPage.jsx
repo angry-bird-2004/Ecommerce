@@ -21,7 +21,7 @@ const stripePromise = stripeConfigured
   : Promise.resolve(null);
 
 // Stripe Elements component
-const StripeCardForm = ({ checkoutData, totalAmount, onPaymentSuccess, onPaymentError }) => {
+const StripeCardForm = ({ checkoutData, totalAmount, onPaymentSuccess, onPaymentError, disabled }) => {
   const stripe = useStripe();
   const elements = useElements();
   const [isProcessing, setIsProcessing] = useState(false);
@@ -30,7 +30,7 @@ const StripeCardForm = ({ checkoutData, totalAmount, onPaymentSuccess, onPayment
     e.preventDefault();
     e.stopPropagation(); //  ADD THIS to prevent event bubbling
     
-    if (!stripe || !elements) {
+    if (!stripe || !elements || disabled) {
       return;
     }
 
@@ -154,7 +154,7 @@ const StripeCardForm = ({ checkoutData, totalAmount, onPaymentSuccess, onPayment
 
         <button 
           type="submit" 
-          disabled={!stripe || isProcessing}
+          disabled={!stripe || isProcessing || disabled}
           className={`stripe-pay-btn ${isProcessing ? 'processing' : ''}`}
         >
           {isProcessing ? 'Processing...' : `Pay PKR ${totalAmount}`}
@@ -166,7 +166,16 @@ const StripeCardForm = ({ checkoutData, totalAmount, onPaymentSuccess, onPayment
 
 // Main Checkout Component
 const CheckoutPage = () => {
-  const { cartItems, getTotalCartAmount, all_products, clearCart } = useContext(ShopContext);
+  const {
+    cartItems,
+    all_products,
+    clearCart,
+    getCartPricing,
+    loadStoreSettings,
+    storeSettingsLoading,
+    storeSettingsError,
+  } = useContext(ShopContext);
+  const pricing = getCartPricing();
   const navigate = useNavigate();
   const isAuthenticated = Boolean(localStorage.getItem('auth-token'));
 
@@ -294,6 +303,11 @@ const CheckoutPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (storeSettingsLoading || storeSettingsError) {
+      showNotification('error', storeSettingsError || 'Loading current shipping and discount settings');
+      return;
+    }
     
     if (checkoutData.paymentMethod === "cod") {
       setIsProcessing(true);
@@ -364,6 +378,14 @@ const CheckoutPage = () => {
     return (
       <div className="cart-summary">
         <h3>Order Summary</h3>
+        {storeSettingsError && (
+          <div className="checkout-pricing-error" role="alert">
+            <span>{storeSettingsError}</span>
+            <button type="button" onClick={loadStoreSettings} disabled={storeSettingsLoading}>
+              {storeSettingsLoading ? 'Retrying…' : 'Retry'}
+            </button>
+          </div>
+        )}
         {cartDetails.map((item, index) => (
           <div key={index} className="summary-item">
             <img src={item.product.image} alt={item.product.name} width="40" />
@@ -371,11 +393,36 @@ const CheckoutPage = () => {
               <p className="product-name">{item.product.name}</p>
               <p className="product-size">Option: {item.option} | Qty: {item.quantity}</p>
             </div>
-            <p className="product-price">PKR {item.total}</p>
+            <p className="product-price">
+              PKR {item.total}
+              {Number(item.product.old_price) > Number(item.product.new_price) && (
+                <span className="checkout-old-price">
+                  PKR {Number(item.product.old_price) * item.quantity}
+                </span>
+              )}
+            </p>
           </div>
         ))}
-        <div className="summary-total">
-          <h4>Total: PKR {getTotalCartAmount()}</h4>
+        <div className="checkout-pricing-breakdown">
+          <div><span>Subtotal</span><strong>PKR {pricing.subtotal}</strong></div>
+          {pricing.productDiscount > 0 && (
+            <div className="checkout-savings">
+              <span>Product savings</span><strong>− PKR {pricing.productDiscount}</strong>
+            </div>
+          )}
+          {pricing.orderDiscountPercent > 0 && (
+            <div className="checkout-savings">
+              <span>Order discount ({pricing.orderDiscountPercent}%)</span>
+              <strong>− PKR {pricing.orderDiscountAmount}</strong>
+            </div>
+          )}
+          <div>
+            <span>Shipping</span>
+            <strong>{pricing.shippingFee ? `PKR ${pricing.shippingFee}` : 'Free'}</strong>
+          </div>
+          <div className="summary-total">
+            <h4>Total: PKR {pricing.totalPrice}</h4>
+          </div>
         </div>
       </div>
     );
@@ -482,7 +529,7 @@ const CheckoutPage = () => {
             <button 
               type="submit" 
               className={`checkout-btn ${isProcessing ? 'processing' : ''}`}
-              disabled={isProcessing}
+              disabled={isProcessing || storeSettingsLoading || Boolean(storeSettingsError)}
             >
               {isProcessing ? (
                 <>
@@ -490,7 +537,7 @@ const CheckoutPage = () => {
                   Processing...
                 </>
               ) : (
-                `Place Order - PKR ${getTotalCartAmount()}`
+                `Place Order - PKR ${pricing.totalPrice}`
               )}
             </button>
           </form>
@@ -608,9 +655,10 @@ const CheckoutPage = () => {
                 {/* Stripe Elements Form */}
                 <StripeCardForm 
                   checkoutData={checkoutData}
-                  totalAmount={getTotalCartAmount()}
+                  totalAmount={pricing.totalPrice}
                   onPaymentSuccess={handleStripePaymentSuccess}
                   onPaymentError={handleStripePaymentError}
+                  disabled={storeSettingsLoading || Boolean(storeSettingsError)}
                 />
 
                 <div className="card-security">

@@ -7,12 +7,10 @@
   --secondary-color: #64748b;
   --success-color: #10b981;
   --error-color: #ef4444;
-  --border-color: #e2e8f0;
   --border-focus: #93c5fd;
   --bg-color: #ffffff;
   --bg-secondary: #f8fafc;
   --text-primary: #1e293b;
-  --text-secondary: #475569;
   --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
   --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   --radius: 8px;
@@ -108,11 +106,62 @@
   color: var(--text-primary);
 }
 
+.checkout-old-price {
+  display: block;
+  color: #9299a6;
+  font-size: 0.8rem;
+  font-weight: 400;
+  text-decoration: line-through;
+}
+
+.checkout-pricing-breakdown {
+  display: grid;
+  gap: 12px;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.checkout-pricing-breakdown > div:not(.summary-total) {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--text-secondary);
+}
+
+.checkout-pricing-breakdown .checkout-savings {
+  color: #087f5b !important;
+}
+
 .summary-total {
   margin-top: 1rem;
   padding-top: 1rem;
   border-top: 2px solid var(--border-color);
   text-align: right;
+}
+
+.checkout-pricing-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #f1b6b6;
+  border-radius: 8px;
+  background: #fff5f5;
+  color: #9c2c2c;
+}
+
+.checkout-pricing-error button {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 /* ===== FORM STYLES ===== */
@@ -617,8 +666,6 @@
     --bg-color: #1e293b;
     --bg-secondary: #334155;
     --text-primary: #f1f5f9;
-    --text-secondary: #cbd5e1;
-    --border-color: #475569;
     --border-focus: #60a5fa;
   }
 
@@ -650,10 +697,15 @@
 
 /* High contrast mode support */
 @media (prefers-contrast: high) {
-  :root {
-    --border-color: #000000;
+  .checkout-container {
+    --checkout-contrast-border: #000000;
     --shadow: 0 4px 6px -1px rgb(0 0 0);
     --shadow-lg: 0 10px 15px -3px rgb(0 0 0);
+  }
+
+  .checkout-container .cart-summary,
+  .checkout-container .checkout-form {
+    border-color: var(--checkout-contrast-border);
   }
   
   .checkout-form input:focus,

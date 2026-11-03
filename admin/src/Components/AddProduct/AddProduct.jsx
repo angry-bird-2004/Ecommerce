@@ -17,6 +17,7 @@ const AddProduct = () => {
     description: '',
     new_price: '',
     old_price: '',
+    discountPercent: '',
     stock: '1',
   });
   const [categories, setCategories] = useState([]);
@@ -63,11 +64,39 @@ const AddProduct = () => {
 
   const changeHandler = (event) => {
     const { name, value } = event.target;
-    setProductDetails((current) => ({
-      ...current,
-      [name]: value,
-      ...(name === 'category' ? { subcategory: '' } : {}),
-    }));
+    setProductDetails((current) => {
+      if (name === 'discountPercent') {
+        const regularPrice = Number(current.old_price);
+        const percent = Number(value);
+        return {
+          ...current,
+          discountPercent: value,
+          ...(Number.isFinite(regularPrice) && regularPrice >= 0
+            ? {
+              new_price: value === ''
+                ? regularPrice.toFixed(2)
+                : Number.isFinite(percent) && percent >= 0 && percent <= 100
+                  ? (regularPrice * (1 - percent / 100)).toFixed(2)
+                  : current.new_price,
+            }
+            : {}),
+        };
+      }
+
+      return {
+        ...current,
+        [name]: value,
+        ...(name === 'old_price' && value === '' ? { discountPercent: '' } : {}),
+        ...(name === 'old_price' && value !== '' && current.discountPercent !== '' &&
+          Number.isFinite(Number(value)) && Number.isFinite(Number(current.discountPercent))
+          ? {
+            new_price: (Number(value) * (1 - Number(current.discountPercent) / 100)).toFixed(2),
+          }
+          : {}),
+        ...(name === 'category' ? { subcategory: '' } : {}),
+        ...(name === 'new_price' ? { discountPercent: '' } : {}),
+      };
+    });
   };
 
   const imageHandler = (event) => {
@@ -186,6 +215,7 @@ const AddProduct = () => {
         description: '',
         new_price: '',
         old_price: '',
+        discountPercent: '',
         stock: '1',
       }));
       setImages([]);
@@ -229,7 +259,7 @@ const AddProduct = () => {
 
       <div className="addproduct-price">
         <div className="addprodcut-itemfield">
-          <p>Price (PKR)</p>
+          <p>Sale price (PKR)</p>
           <input
             value={productDetails.new_price}
             onChange={changeHandler}
@@ -242,7 +272,7 @@ const AddProduct = () => {
           />
         </div>
         <div className="addprodcut-itemfield">
-          <p>Compare-at price (optional)</p>
+          <p>Regular price (compare-at)</p>
           <input
             value={productDetails.old_price}
             onChange={changeHandler}
@@ -250,8 +280,23 @@ const AddProduct = () => {
             min="0"
             step="0.01"
             name="old_price"
-            placeholder="Type here"
+            placeholder="Optional; defaults to sale price"
           />
+        </div>
+        <div className="addprodcut-itemfield">
+          <p>Product discount (%)</p>
+          <input
+            value={productDetails.discountPercent}
+            onChange={changeHandler}
+            type="number"
+            min="0"
+            max="100"
+            step="0.01"
+            name="discountPercent"
+            placeholder="Optional"
+            disabled={productDetails.old_price === ''}
+          />
+          <p className="addproduct-category-help">Enter a regular price first, or set a sale price directly.</p>
         </div>
       </div>
 
