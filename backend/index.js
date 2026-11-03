@@ -96,7 +96,10 @@ app.use((req, res, next) => {
 });
 app.use(express.json());
 app.use(cors({
-  origin: [...allowedOrigins],
+  origin: (origin, callback) => {
+    const isStorefrontPreview = /^https:\/\/ecomfrontend-[a-z0-9-]+\.vercel\.app$/i.test(origin || '');
+    callback(null, !origin || allowedOrigins.has(origin) || isStorefrontPreview);
+  },
   credentials: true,
 }));
 app.use((req, res, next) => {

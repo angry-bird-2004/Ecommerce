@@ -93,9 +93,17 @@ const MyOrdersPage = () => {
         }
       );
 
-      const result = await response.json();
-      if (!response.ok || result.success === false) {
-        throw new Error(result.message || result.error || "Failed to cancel order");
+      const responseText = await response.text();
+      let result = {};
+      try {
+        result = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        result = {};
+      }
+      if (!response.ok || result.success !== true) {
+        throw new Error(
+          result.message || result.error || `Failed to cancel order (${response.status})`
+        );
       }
 
       console.log(" Order cancelled:", result);
