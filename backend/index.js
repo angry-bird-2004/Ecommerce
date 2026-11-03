@@ -19,6 +19,7 @@ const {
 } = require('./pricing-utils');
 const { encodeCartKey, normalizeProductOptions, parseCartKey } = require('./catalog-utils');
 const { rewriteLegacyImageUrls } = require('./image-utils');
+const { sendWhatsAppOrderNotification } = require('./whatsapp-notifications');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
@@ -820,8 +821,37 @@ const Order = mongoose.model("Order", {
     updatedAt: { type: Date, default: Date.now },
   }],
   status: { type: String, default: "Pending" },
+  whatsappNotificationSentAt: Date,
   date: { type: Date, default: Date.now },
 });
+
+const notifyOrderOnWhatsApp = async (order) => {
+  if (order.whatsappNotificationSentAt) {
+    return;
+  }
+
+  let sent;
+  try {
+    sent = await sendWhatsAppOrderNotification(order);
+  } catch (error) {
+    console.error(`WhatsApp notification failed for order ${order._id}:`, error);
+    return;
+  }
+
+  if (!sent) {
+    return;
+  }
+
+  order.whatsappNotificationSentAt = new Date();
+  try {
+    await order.save();
+  } catch (error) {
+    console.error(
+      `WhatsApp notification was sent for order ${order._id}, but its delivery timestamp could not be saved:`,
+      error,
+    );
+  }
+};
 
 const getOrderSnapshot = async (cartData) => {
   const productIds = [...new Set(Object.keys(cartData || {})
@@ -1408,6 +1438,7 @@ app.post("/placeorder", fetchUser, async (req, res) => {
     });
 
     await newOrder.save();
+    await notifyOrderOnWhatsApp(newOrder);
     await User.findByIdAndUpdate(userId, { cartData: {} });
 
     console.log("Order placed successfully:", newOrder._id);
@@ -1573,6 +1604,7 @@ app.post("/confirm-payment", fetchUser, async (req, res) => {
     });
 
     await newOrder.save();
+    await notifyOrderOnWhatsApp(newOrder);
 
     // Clear user's cart
     await User.findByIdAndUpdate(userId, { cartData: {} });
@@ -1735,6 +1767,7 @@ app.post("/verify-payment", fetchUser, async (req, res) => {
       // Update order status
       order.status = "Confirmed";
       await order.save();
+      await notifyOrderOnWhatsApp(order);
 
       // Clear user's cart (ensure consistency)
       const user = await User.findById(userId);

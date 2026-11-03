@@ -39,6 +39,30 @@ Values from local `.env` files are not uploaded automatically.
 - `API_PUBLIC_URL`: `https://ecombackend-ochre-rho.vercel.app` (optional; set this if the API uses a different public domain)
 - `BLOB_READ_WRITE_TOKEN`: create a **public** Vercel Blob store for this project and use its generated token
 - `STRIPE_SECRET_KEY`: required only when card payments are enabled
+- `WHATSAPP_ACCESS_TOKEN`: Meta WhatsApp Cloud API access token
+- `WHATSAPP_PHONE_NUMBER_ID`: the Cloud API sender phone-number ID
+- `WHATSAPP_OWNER_PHONE`: your WhatsApp number in international format (for example, `+923001234567`)
+- `WHATSAPP_ORDER_TEMPLATE_NAME`: name of your approved order-alert message template
+- `WHATSAPP_ORDER_TEMPLATE_LANGUAGE`: template language code (defaults to `en_US`)
+- `WHATSAPP_GRAPH_API_VERSION`: Graph API version (defaults to `v23.0`)
+
+To enable order alerts, configure a WhatsApp Business Cloud API sender and
+create/approve a template whose body has these seven placeholders in order:
+
+1. Order ID
+2. Customer name
+3. Customer phone
+4. Delivery address and city
+5. Payment method
+6. Order total (PKR)
+7. Order items
+
+For example: `New order {{1}} from {{2}}. Phone: {{3}}. Delivery: {{4}}. Payment: {{5}}. Total: PKR {{6}}. Items: {{7}}.`
+The API sends the template to `WHATSAPP_OWNER_PHONE` when a COD or successfully
+paid card order is confirmed. WhatsApp credentials are never sent to the
+storefront. If the WhatsApp variables are omitted, orders continue normally
+without sending alerts; API delivery failures are logged and do not undo a
+saved order.
 
 The admin uploads images one at a time (maximum 4 MB each) to stay within
 Vercel Function request-size limits. Images are stored in Vercel Blob instead
