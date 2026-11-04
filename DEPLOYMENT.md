@@ -22,6 +22,7 @@ Values from local `.env` files are not uploaded automatically.
 ### Storefront project
 
 - `REACT_APP_API_URL`: `https://ecombackend-ochre-rho.vercel.app/api`
+- `REACT_APP_GOOGLE_CLIENT_ID`: OAuth 2.0 Web client ID from Google Cloud Console
 - `REACT_APP_STRIPE_PUBLIC_KEY`: Stripe publishable key, if card payments are enabled
 
 ### Admin project
@@ -35,6 +36,7 @@ Values from local `.env` files are not uploaded automatically.
 - `JWT_SECRET`: a unique random secret of at least 32 characters
 - `ADMIN_PASSWORD`: a unique admin password of at least 16 characters
 - `FRONTEND_URL`: `https://ecomfrontend-rho.vercel.app`
+- `GOOGLE_CLIENT_ID`: the same OAuth 2.0 Web client ID used by the storefront
 - `ADMIN_URL`: `https://ecomadmin-one.vercel.app`
 - `API_PUBLIC_URL`: `https://ecombackend-ochre-rho.vercel.app` (optional; set this if the API uses a different public domain)
 - `BLOB_READ_WRITE_TOKEN`: create a **public** Vercel Blob store for this project and use its generated token
@@ -44,6 +46,13 @@ Values from local `.env` files are not uploaded automatically.
 Signup sends a six-digit verification code to the supplied email address. Codes
 expire after 10 minutes, can be requested once per minute, and allow up to five
 verification attempts. The API stores only a keyed hash of each code in MongoDB.
+
+Google sign-in uses Google Identity Services in the storefront and verifies the
+returned ID token in the API. Create an OAuth 2.0 Web application client in
+Google Cloud Console, add the storefront's production and local origins to its
+authorized JavaScript origins, and set its client ID in both projects above.
+Frontend environment values are embedded at build time, so redeploy the
+storefront after changing its client ID.
 
 The admin uploads images one at a time (maximum 4 MB each) to stay within
 Vercel Function request-size limits. Images are stored in Vercel Blob instead

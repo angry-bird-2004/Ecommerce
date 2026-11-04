@@ -8,6 +8,7 @@ const app = express();
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { OAuth2Client } = require('google-auth-library');
 const multer = require('multer');
 const nodemailer = require('nodemailer');
 const cors = require('cors');
@@ -1063,6 +1064,69 @@ app.post("/login", async (req, res) => {
   } catch (error) {
     console.error("Login error:", error);
     res.status(500).json({ success: false, error: "Server error" });
+  }
+});
+
+app.post('/auth/google', async (req, res) => {
+  const googleClientId = process.env.GOOGLE_CLIENT_ID;
+  const credential = typeof req.body?.credential === 'string' ? req.body.credential : '';
+  if (!googleClientId) {
+    return res.status(503).json({
+      success: false,
+      error: 'Google sign-in is not configured on this server.',
+    });
+  }
+  if (!credential || credential.length > 10_000) {
+    return res.status(400).json({ success: false, error: 'A valid Google credential is required.' });
+  }
+
+  let verifiedEmail = '';
+  try {
+    const googleClient = new OAuth2Client();
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: googleClientId,
+    });
+    const profile = ticket.getPayload();
+    verifiedEmail = normalizeEmail(profile?.email);
+    if (!profile?.sub || !verifiedEmail || profile.email_verified !== true) {
+      return res.status(401).json({ success: false, error: 'Google could not verify this account.' });
+    }
+
+    let user = await User.findOne({ email: verifiedEmail });
+    const isNewUser = !user;
+    if (!user) {
+      const cart = {};
+      for (let productId = 0; productId < 300; productId++) {
+        cart[productId] = 0;
+      }
+      user = new User({
+        name: typeof profile.name === 'string' && profile.name.trim()
+          ? profile.name.trim().slice(0, 80)
+          : verifiedEmail.split('@')[0],
+        email: verifiedEmail,
+        password: await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12),
+        cartData: cart,
+      });
+      await user.save();
+    }
+
+    const token = jwt.sign({ user: { id: user.id } }, JWT_SECRET);
+    return res.json({ success: true, token, isNewUser });
+  } catch (error) {
+    if (error.code === 11000) {
+      try {
+        const user = await User.findOne({ email: verifiedEmail });
+        if (user) {
+          const token = jwt.sign({ user: { id: user.id } }, JWT_SECRET);
+          return res.json({ success: true, token, isNewUser: false });
+        }
+      } catch (lookupError) {
+        console.error('Google sign-in account lookup failed:', lookupError);
+      }
+    }
+    console.error('Google sign-in error:', error);
+    return res.status(401).json({ success: false, error: 'Google sign-in failed. Please try again.' });
   }
 });
 
