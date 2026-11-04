@@ -7,6 +7,7 @@ import ProductCatalog from './pages/ProductCatalog';
 import Product from './pages/Product';
 import Cart from './pages/Cart';
 import LoginSinup from './pages/LoginSinup';
+import VerifyEmail from './pages/VerifyEmail';
 import Footer from './components/Footer/Footer';
 import CheckoutPage from './pages/CheckoutPage';
 import MyOrdersPage from './pages/MyOrdersPage';
@@ -36,6 +37,7 @@ function App() {
         <Route path="/:productId" element={<Product />} />
         <Route path="/cart" element={<Cart />} />
         <Route path="/login" element={<LoginSinup />} />
+        <Route path="/verify-email" element={<VerifyEmail />} />
         <Route path="/checkout" element={<CheckoutPage />} />
         <Route path="/myorders" element={<MyOrdersPage />} />
         <Route path="/settings" element={<SettingsPage theme={theme} onThemeToggle={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} />} />

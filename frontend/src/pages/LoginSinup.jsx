@@ -4,51 +4,60 @@ import { toast } from 'react-toastify';
 import './Css/loginsinup.css';
 import { apiUrl } from '../api';
 import { ShopContext } from '../context/ShopContext';
+// import GoogleSignInButton from '../components/GoogleSignInButton';
 
 const LoginSinup = () => {
   const [state, setState] = useState('Login');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isOtpSent, setIsOtpSent] = useState(false);
   const [formData, setFormData] = useState({ username: '', email: '', password: '' });
-  const [otp, setOtp] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
   const { syncCart } = useContext(ShopContext);
 
   const handleChange = (event) => {
-    const { name, value } = event.target;
-    setFormData((current) => ({ ...current, [name]: value }));
-    if (name === 'email') {
-      setIsOtpSent(false);
-      setOtp('');
-    }
+    setFormData((current) => ({ ...current, [event.target.name]: event.target.value }));
   };
 
-  const requestSignupOtp = async () => {
-    const response = await fetch(apiUrl('/send-signup-otp'), {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ email: formData.email }),
-    });
-    const data = await response.json();
-    if (!response.ok || !data.success) {
-      throw new Error(data.error || data.message || 'Could not send a verification code.');
+  const finishAuthentication = async (token, successMessage) => {
+    localStorage.setItem('auth-token', token);
+    try {
+      await syncCart(token);
+      toast.success(successMessage);
+    } catch (error) {
+      console.error('Cart sync error:', error);
+      toast.warning(`Signed in, but your cart could not sync: ${error.message}`);
     }
-    return data;
+    const requestedPath = location.state?.from?.pathname || location.state?.from || '/';
+    const destination = typeof requestedPath === 'string' &&
+      requestedPath.startsWith('/') && !requestedPath.startsWith('//')
+      ? requestedPath
+      : '/';
+    navigate(destination, { replace: true });
   };
 
-  const handleResendOtp = async () => {
+  const handleGoogleCredential = async (credential) => {
+    if (isSubmitting) {
+      return;
+    }
     setIsSubmitting(true);
     try {
-      const data = await requestSignupOtp();
-      toast.success(data.message);
+      const response = await fetch(apiUrl('/auth/google'), {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ credential }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || 'Google sign-in failed. Please try again.');
+      }
+      await finishAuthentication(data.token, data.isNewUser ? 'Your account is ready' : 'Welcome back');
     } catch (error) {
-      console.error('Signup verification email error:', error);
-      toast.error(error.message || 'Could not send a verification code.');
+      console.error('Google sign-in error:', error);
+      toast.error(error.message || 'Google sign-in failed. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -60,21 +69,14 @@ const LoginSinup = () => {
 
     try {
       const isSignup = state === 'Sign Up';
-      if (isSignup && !isOtpSent) {
-        const data = await requestSignupOtp();
-        setIsOtpSent(true);
-        toast.success(data.message);
-        return;
-      }
-
-      const endpoint = isSignup ? 'signup' : 'login';
+      const endpoint = isSignup ? 'send-signup-otp' : 'login';
       const response = await fetch(apiUrl(`/${endpoint}`), {
         method: 'POST',
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(isSignup ? { ...formData, otp } : formData),
+        body: JSON.stringify(isSignup ? { email: formData.email } : formData),
       });
 
       const data = await response.json();
@@ -82,20 +84,19 @@ const LoginSinup = () => {
         throw new Error(data.error || data.message || `${state} failed. Please try again.`);
       }
 
-      localStorage.setItem('auth-token', data.token);
-      try {
-        await syncCart(data.token);
-        toast.success(isSignup ? 'Your account is ready' : 'Welcome back');
-      } catch (error) {
-        console.error('Cart sync error:', error);
-        toast.warning(`Signed in, but your cart could not sync: ${error.message}`);
+      if (isSignup) {
+        navigate('/verify-email', {
+          state: {
+            signupData: formData,
+            expiresAt: Date.now() + 10 * 60 * 1000,
+            from: location.state?.from,
+          },
+        });
+        toast.success(data.message || 'Check your email for a verification code');
+        return;
       }
-      const requestedPath = location.state?.from?.pathname || location.state?.from || '/';
-      const destination = typeof requestedPath === 'string' &&
-        requestedPath.startsWith('/') && !requestedPath.startsWith('//')
-        ? requestedPath
-        : '/';
-      navigate(destination, { replace: true });
+
+      await finishAuthentication(data.token, 'Welcome back');
     } catch (error) {
       console.error(`${state} error:`, error);
       toast.error(error.message || 'Could not connect to the server');
@@ -137,60 +138,38 @@ const LoginSinup = () => {
           />
 
           <div className="password-field">
-            <input
-              name="password"
-              value={formData.password}
-              onChange={handleChange}
-              type={showPassword ? 'text' : 'password'}
-              placeholder="Password"
-              autoComplete={isSignup ? 'new-password' : 'current-password'}
-              minLength={isSignup ? 8 : undefined}
-              required
-            />
-            <button
-              type="button"
-              className="toggle-password"
-              onClick={() => setShowPassword((shown) => !shown)}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              aria-pressed={showPassword}
-            >
-              {showPassword ? 'Hide' : 'Show'}
-            </button>
+              <input
+                name="password"
+                value={formData.password}
+                onChange={handleChange}
+                type={showPassword ? 'text' : 'password'}
+                placeholder="Password"
+                autoComplete={isSignup ? 'new-password' : 'current-password'}
+                minLength={isSignup ? 8 : undefined}
+                required
+              />
+              <button
+                type="button"
+                className="toggle-password"
+                onClick={() => setShowPassword((shown) => !shown)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
           </div>
-
-          {isSignup && isOtpSent && (
-            <input
-              name="otp"
-              value={otp}
-              onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              placeholder="Six-digit email code"
-              aria-label="Six-digit email verification code"
-              pattern="\d{6}"
-              maxLength={6}
-              required
-            />
-          )}
         </div>
 
-        {isSignup && isOtpSent && (
-          <button
-            className="signup-resend"
-            type="button"
-            onClick={handleResendOtp}
-            disabled={isSubmitting}
-          >
-            Resend verification code
-          </button>
+        {isSignup && (
+          <p className="signup-password-hint">Use at least 8 characters for your password.</p>
         )}
 
-        {isSignup && <p className="signup-password-hint">Use at least 8 characters for your password.</p>}
-
         <button className="loginsinup-submit" type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Please wait…' : isSignup && isOtpSent ? 'Verify and create account' : 'Continue'}
+          {isSubmitting ? 'Please wait…' : 'Continue'}
         </button>
+
+        {/* <div className="google-signin-divider"><span>or</span></div> */}
+        {/* <GoogleSignInButton onCredential={handleGoogleCredential} /> */}
 
         <p className="loginsinup-login">
           {isSignup ? 'Already have an account? ' : 'New to Shopper? '}
@@ -199,8 +178,6 @@ const LoginSinup = () => {
             onClick={() => {
               setState(isSignup ? 'Login' : 'Sign Up');
               setFormData((current) => ({ ...current, password: '' }));
-              setIsOtpSent(false);
-              setOtp('');
             }}
           >
             {isSignup ? 'Log in' : 'Create an account'}
