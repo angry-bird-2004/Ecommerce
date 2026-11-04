@@ -9,6 +9,7 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const multer = require('multer');
+const nodemailer = require('nodemailer');
 const cors = require('cors');
 const { decreaseCartItem, removeCartItem } = require('./cart-utils');
 const { buildOrderSnapshot } = require('./order-utils');
@@ -766,6 +767,14 @@ const User = mongoose.model('User', {
   },
 });
 
+const SignupOtp = mongoose.model('SignupOtp', new mongoose.Schema({
+  email: { type: String, required: true, unique: true },
+  codeHash: { type: String, required: true },
+  expiresAt: { type: Date, required: true, expires: 0 },
+  lastSentAt: { type: Date, required: true },
+  attempts: { type: Number, default: 0 },
+}));
+
 // Order Schema
 const Order = mongoose.model("Order", {
   userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
@@ -846,25 +855,140 @@ const getPricedOrderSnapshot = async (cartData) => {
   };
 };
 
+const normalizeEmail = (email) => typeof email === 'string' ? email.trim().toLowerCase() : '';
+const hashSignupOtp = (email, otp) =>
+  crypto.createHmac('sha256', JWT_SECRET).update(`${email}:${otp}`).digest('hex');
+
+app.post('/send-signup-otp', async (req, res) => {
+  const email = normalizeEmail(req.body?.email);
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(email)) {
+    return res.status(400).json({ success: false, error: 'Enter a valid email address.' });
+  }
+
+  const smtpHost = process.env.SMTP_HOST;
+  const smtpUser = process.env.SMTP_USER;
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpFrom = process.env.SMTP_FROM || smtpUser;
+  const smtpPort = Number(process.env.SMTP_PORT || 587);
+  const smtpSecure = process.env.SMTP_SECURE === 'true';
+  if (!smtpHost || !smtpUser || !smtpPass || !smtpFrom ||
+      !Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
+    return res.status(503).json({
+      success: false,
+      error: 'Email delivery is not configured. Please contact the store administrator.',
+    });
+  }
+
+  try {
+    if (await User.exists({ email })) {
+      return res.status(400).json({ success: false, error: 'Email already exists.' });
+    }
+
+    const now = new Date();
+    const currentOtp = await SignupOtp.findOne({ email });
+    if (currentOtp && currentOtp.lastSentAt.getTime() > now.getTime() - 60_000) {
+      return res.status(429).json({
+        success: false,
+        error: 'Please wait one minute before requesting another verification code.',
+      });
+    }
+
+    const otp = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+    await SignupOtp.findOneAndUpdate(
+      { email },
+      {
+        email,
+        codeHash: hashSignupOtp(email, otp),
+        expiresAt: new Date(now.getTime() + 10 * 60_000),
+        lastSentAt: now,
+        attempts: 0,
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({
+        from: smtpFrom,
+        to: email,
+        subject: 'Your Shopper signup verification code',
+        text: `Your signup verification code is ${otp}. It expires in 10 minutes.`,
+        html: `<p>Your signup verification code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
+      });
+    } catch (error) {
+      await SignupOtp.deleteOne({ email, codeHash: hashSignupOtp(email, otp) });
+      console.error('Signup verification email delivery failed:', error.message);
+      return res.status(502).json({
+        success: false,
+        error: 'Could not send the verification email. Please try again later.',
+      });
+    }
+
+    return res.json({ success: true, message: 'A verification code was sent to your email.' });
+  } catch (error) {
+    console.error('Signup verification request failed:', error);
+    return res.status(500).json({ success: false, error: 'Could not send a verification code.' });
+  }
+});
+
 // Signup API
 app.post('/signup', async (req, res) => {
   try {
-    const { username, email, password } = req.body;
+    const { username, password, otp } = req.body || {};
+    const email = normalizeEmail(req.body?.email);
 
-    if (typeof username !== 'string' || typeof email !== 'string' ||
+    if (typeof username !== 'string' || !email ||
         typeof password !== 'string' || !username.trim() || !email.trim() || !password) {
       return res.status(400).json({ success: false, error: "All fields are required" });
     }
 
-    const trimmedEmail = email.trim().toLowerCase();
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(trimmedEmail)) {
+    if (!emailRegex.test(email)) {
       return res.status(400).json({ success: false, error: "Invalid email format" });
     }
 
-    const check = await User.findOne({ email: trimmedEmail });
+    if (typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
+      return res.status(400).json({ success: false, error: 'Enter the six-digit verification code.' });
+    }
+
+    const check = await User.findOne({ email });
     if (check) {
-      return res.status(400).json({ success: false, error: "Email already exists" });
+      return res.status(400).json({ success: false, error: "Email already exists." });
+    }
+
+    const verification = await SignupOtp.findOne({ email });
+    if (!verification || verification.expiresAt <= new Date() || verification.attempts >= 5) {
+      if (verification) {
+        await SignupOtp.deleteOne({ email });
+      }
+      return res.status(400).json({
+        success: false,
+        error: 'The verification code is invalid or expired. Request a new code and try again.',
+      });
+    }
+
+    const expectedHash = Buffer.from(verification.codeHash, 'hex');
+    const suppliedHash = Buffer.from(hashSignupOtp(email, otp), 'hex');
+    if (expectedHash.length !== suppliedHash.length ||
+        !crypto.timingSafeEqual(expectedHash, suppliedHash)) {
+      if (verification.attempts >= 4) {
+        await SignupOtp.deleteOne({ email });
+      } else {
+        await SignupOtp.updateOne(
+          { _id: verification._id },
+          { $inc: { attempts: 1 } },
+        );
+      }
+      return res.status(400).json({
+        success: false,
+        error: 'The verification code is invalid or expired. Request a new code and try again.',
+      });
     }
 
     // Create default cart data safely
@@ -876,12 +1000,13 @@ app.post('/signup', async (req, res) => {
     const passwordHash = await bcrypt.hash(password, 12);
     const user = new User({
       name: username.trim(),
-      email: trimmedEmail,
+      email,
       password: passwordHash,
       cartData: cart,
     });
 
     await user.save();
+    await SignupOtp.deleteOne({ email });
 
     const data = { user: { id: user.id } };
     const token = jwt.sign(data, JWT_SECRET);

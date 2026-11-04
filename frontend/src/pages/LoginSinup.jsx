@@ -9,13 +9,49 @@ const LoginSinup = () => {
   const [state, setState] = useState('Login');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isOtpSent, setIsOtpSent] = useState(false);
   const [formData, setFormData] = useState({ username: '', email: '', password: '' });
+  const [otp, setOtp] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
   const { syncCart } = useContext(ShopContext);
 
   const handleChange = (event) => {
-    setFormData((current) => ({ ...current, [event.target.name]: event.target.value }));
+    const { name, value } = event.target;
+    setFormData((current) => ({ ...current, [name]: value }));
+    if (name === 'email') {
+      setIsOtpSent(false);
+      setOtp('');
+    }
+  };
+
+  const requestSignupOtp = async () => {
+    const response = await fetch(apiUrl('/send-signup-otp'), {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email: formData.email }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || data.message || 'Could not send a verification code.');
+    }
+    return data;
+  };
+
+  const handleResendOtp = async () => {
+    setIsSubmitting(true);
+    try {
+      const data = await requestSignupOtp();
+      toast.success(data.message);
+    } catch (error) {
+      console.error('Signup verification email error:', error);
+      toast.error(error.message || 'Could not send a verification code.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleSubmit = async (event) => {
@@ -24,13 +60,21 @@ const LoginSinup = () => {
 
     try {
       const isSignup = state === 'Sign Up';
-      const response = await fetch(apiUrl(`/${isSignup ? 'signup' : 'login'}`), {
+      if (isSignup && !isOtpSent) {
+        const data = await requestSignupOtp();
+        setIsOtpSent(true);
+        toast.success(data.message);
+        return;
+      }
+
+      const endpoint = isSignup ? 'signup' : 'login';
+      const response = await fetch(apiUrl(`/${endpoint}`), {
         method: 'POST',
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(isSignup ? { ...formData, otp } : formData),
       });
 
       const data = await response.json();
@@ -113,12 +157,39 @@ const LoginSinup = () => {
               {showPassword ? 'Hide' : 'Show'}
             </button>
           </div>
+
+          {isSignup && isOtpSent && (
+            <input
+              name="otp"
+              value={otp}
+              onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="Six-digit email code"
+              aria-label="Six-digit email verification code"
+              pattern="\d{6}"
+              maxLength={6}
+              required
+            />
+          )}
         </div>
+
+        {isSignup && isOtpSent && (
+          <button
+            className="signup-resend"
+            type="button"
+            onClick={handleResendOtp}
+            disabled={isSubmitting}
+          >
+            Resend verification code
+          </button>
+        )}
 
         {isSignup && <p className="signup-password-hint">Use at least 8 characters for your password.</p>}
 
         <button className="loginsinup-submit" type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Please wait…' : 'Continue'}
+          {isSubmitting ? 'Please wait…' : isSignup && isOtpSent ? 'Verify and create account' : 'Continue'}
         </button>
 
         <p className="loginsinup-login">
@@ -128,6 +199,8 @@ const LoginSinup = () => {
             onClick={() => {
               setState(isSignup ? 'Login' : 'Sign Up');
               setFormData((current) => ({ ...current, password: '' }));
+              setIsOtpSent(false);
+              setOtp('');
             }}
           >
             {isSignup ? 'Log in' : 'Create an account'}

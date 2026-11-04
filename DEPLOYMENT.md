@@ -39,6 +39,11 @@ Values from local `.env` files are not uploaded automatically.
 - `API_PUBLIC_URL`: `https://ecombackend-ochre-rho.vercel.app` (optional; set this if the API uses a different public domain)
 - `BLOB_READ_WRITE_TOKEN`: create a **public** Vercel Blob store for this project and use its generated token
 - `STRIPE_SECRET_KEY`: required only when card payments are enabled
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`: required for signup verification emails. Configure these with credentials from your SMTP email provider. Use port `587` with `SMTP_SECURE=false`, or port `465` with `SMTP_SECURE=true`.
+
+Signup sends a six-digit verification code to the supplied email address. Codes
+expire after 10 minutes, can be requested once per minute, and allow up to five
+verification attempts. The API stores only a keyed hash of each code in MongoDB.
 
 The admin uploads images one at a time (maximum 4 MB each) to stay within
 Vercel Function request-size limits. Images are stored in Vercel Blob instead

@@ -97,6 +97,22 @@
   text-align: left;
 }
 
+.loginsinup-container .signup-resend {
+  width: auto;
+  margin: 12px 0 0;
+  padding: 0;
+  background: transparent;
+  color: #e83d4b;
+  font-size: 0.875rem;
+  box-shadow: none;
+}
+
+.loginsinup-container .signup-resend:hover {
+  transform: none;
+  box-shadow: none;
+  text-decoration: underline;
+}
+
 .loginsinup-container button:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
