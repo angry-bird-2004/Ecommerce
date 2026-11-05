@@ -7,19 +7,19 @@ import { ShopContext } from '../context/ShopContext';
 // import GoogleSignInButton from '../components/GoogleSignInButton';
 
 const LoginSinup = () => {
-  const [state, setState] = useState('Login');
+  const location = useLocation();
+  const [state, setState] = useState(location.state?.mode === 'Sign Up' ? 'Sign Up' : 'Login');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formData, setFormData] = useState({
-    name: '',
-    username: '',
-    email: '',
-    password: '',
-    confirmPassword: '',
-  });
+  const [formData, setFormData] = useState(() => ({
+    name: location.state?.signupData?.name || '',
+    username: location.state?.signupData?.username || '',
+    email: location.state?.signupData?.email || '',
+    password: location.state?.signupData?.password || '',
+    confirmPassword: location.state?.signupData?.confirmPassword || '',
+  }));
   const navigate = useNavigate();
-  const location = useLocation();
   const { syncCart } = useContext(ShopContext);
 
   const handleChange = (event) => {

@@ -112,10 +112,10 @@ const VerifyEmail = () => {
         <h1>Verify your email</h1>
         <div className="loginsinup-fields">
           <p className="signup-verification-message">
-            Enter the six-digit code sent to <strong>{signupData.email}</strong>.
-            {' '}Code {secondsRemaining > 0
+            If your signup details are eligible, a six-digit code will be sent to{' '}
+            <strong>{signupData.email}</strong>.{' '}If a code was sent, it {secondsRemaining > 0
               ? `expires in ${secondsRemaining} seconds`
-              : 'has expired'}.
+              : 'may have expired'}.
           </p>
           <input
             name="verificationCode"
@@ -137,7 +137,16 @@ const VerifyEmail = () => {
           Resend verification code
         </button>
         <p className="loginsinup-login">
-          Wrong email? <button type="button" onClick={() => navigate('/login')}>Back to sign up</button>
+          Wrong email? <button
+            type="button"
+            onClick={() => navigate('/login', {
+              state: {
+                mode: 'Sign Up',
+                signupData,
+                from: location.state?.from,
+              },
+            })}
+          >Back to sign up</button>
         </p>
       </form>
     </div>

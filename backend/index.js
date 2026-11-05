@@ -885,6 +885,7 @@ const hashSignupOtp = (email, otp) =>
   crypto.createHmac('sha256', JWT_SECRET).update(`${email}:${otp}`).digest('hex');
 const hashProfileEmailOtp = (userId, email, otp) =>
   crypto.createHmac('sha256', JWT_SECRET).update(`profile-email:${userId}:${email}:${otp}`).digest('hex');
+const SIGNUP_OTP_GENERIC_MESSAGE = 'If these details are eligible, a verification code will be sent. If you recently requested a code, wait one minute before trying again.';
 
 app.post('/send-signup-otp', async (req, res) => {
   const email = normalizeEmail(req.body?.email);
@@ -902,22 +903,6 @@ app.post('/send-signup-otp', async (req, res) => {
     });
   }
 
-  try {
-    const [existingEmail, existingUsername] = await Promise.all([
-      User.exists({ email }),
-      User.exists({ username }),
-    ]);
-    if (existingEmail) {
-      return res.status(409).json({ success: false, error: 'Email is already registered. Use another email address.' });
-    }
-    if (existingUsername) {
-      return res.status(409).json({ success: false, error: 'Username is already taken. Choose another username.' });
-    }
-  } catch (error) {
-    console.error('Signup availability check failed:', error);
-    return res.status(500).json({ success: false, error: 'Could not check email and username availability.' });
-  }
-
   const smtpHost = process.env.SMTP_HOST;
   const smtpUser = process.env.SMTP_USER;
   const smtpPass = process.env.SMTP_PASS;
@@ -933,13 +918,18 @@ app.post('/send-signup-otp', async (req, res) => {
   }
 
   try {
+    const [existingEmail, existingUsername] = await Promise.all([
+      User.exists({ email }),
+      User.exists({ username }),
+    ]);
+    if (existingEmail || existingUsername) {
+      return res.json({ success: true, message: SIGNUP_OTP_GENERIC_MESSAGE });
+    }
+
     const now = new Date();
     const currentOtp = await SignupOtp.findOne({ email });
     if (currentOtp && currentOtp.lastSentAt.getTime() > now.getTime() - 60_000) {
-      return res.status(429).json({
-        success: false,
-        error: 'Please wait one minute before requesting another verification code.',
-      });
+      return res.json({ success: true, message: SIGNUP_OTP_GENERIC_MESSAGE });
     }
 
     const otp = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
@@ -978,7 +968,7 @@ app.post('/send-signup-otp', async (req, res) => {
       });
     }
 
-    return res.json({ success: true, message: 'A verification code was sent to your email.' });
+    return res.json({ success: true, message: SIGNUP_OTP_GENERIC_MESSAGE });
   } catch (error) {
     console.error('Signup verification request failed:', error);
     return res.status(500).json({ success: false, error: 'Could not send a verification code.' });
@@ -1020,19 +1010,16 @@ app.post('/signup', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Enter the six-digit verification code.' });
     }
 
-    const check = await User.findOne({ email });
-    if (check) {
-      return res.status(400).json({ success: false, error: "Email already exists." });
-    }
-    if (await User.exists({ username })) {
-      return res.status(409).json({ success: false, error: 'That username is already taken. Choose another one.' });
-    }
-
-    const verification = await SignupOtp.findOne({ email });
-    if (!verification || verification.expiresAt <= new Date() || verification.attempts >= 5) {
-      if (verification) {
-        await SignupOtp.deleteOne({ email });
-      }
+    const verification = await SignupOtp.findOneAndUpdate(
+      {
+        email,
+        expiresAt: { $gt: new Date() },
+        attempts: { $lt: 5 },
+      },
+      { $inc: { attempts: 1 } },
+      { new: true },
+    );
+    if (!verification) {
       return res.status(400).json({
         success: false,
         error: 'The verification code is invalid or expired. Request a new code and try again.',
@@ -1043,18 +1030,21 @@ app.post('/signup', async (req, res) => {
     const suppliedHash = Buffer.from(hashSignupOtp(email, otp), 'hex');
     if (expectedHash.length !== suppliedHash.length ||
         !crypto.timingSafeEqual(expectedHash, suppliedHash)) {
-      if (verification.attempts >= 4) {
-        await SignupOtp.deleteOne({ email });
-      } else {
-        await SignupOtp.updateOne(
-          { _id: verification._id },
-          { $inc: { attempts: 1 } },
-        );
-      }
       return res.status(400).json({
         success: false,
         error: 'The verification code is invalid or expired. Request a new code and try again.',
       });
+    }
+
+    const [existingEmail, existingUsername] = await Promise.all([
+      User.exists({ email }),
+      User.exists({ username }),
+    ]);
+    if (existingEmail) {
+      return res.status(400).json({ success: false, error: 'Email already exists.' });
+    }
+    if (existingUsername) {
+      return res.status(409).json({ success: false, error: 'That username is already taken. Choose another one.' });
     }
 
     // Create default cart data safely
