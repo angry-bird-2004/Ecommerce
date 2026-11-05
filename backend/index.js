@@ -916,16 +916,24 @@ app.post('/send-signup-otp', async (req, res) => {
       error: 'Email delivery is not configured. Please contact the store administrator.',
     });
   }
-
+  
   try {
     const [existingEmail, existingUsername] = await Promise.all([
       User.exists({ email }),
       User.exists({ username }),
     ]);
-    if (existingEmail || existingUsername) {
-      return res.json({ success: true, message: SIGNUP_OTP_GENERIC_MESSAGE });
+    if (existingEmail) {
+      return res.status(409).json({ success: false, error: 'Email is already registered. Use another email address.' });
     }
+    if (existingUsername) {
+      return res.status(409).json({ success: false, error: 'Username is already taken. Choose another username.' });
+    }
+  } catch (error) {
+    console.error('Signup availability check failed:', error);
+    return res.status(500).json({ success: false, error: 'Could not check email and username availability.' });
+  }
 
+  try {
     const now = new Date();
     const currentOtp = await SignupOtp.findOne({ email });
     if (currentOtp && currentOtp.lastSentAt.getTime() > now.getTime() - 60_000) {
@@ -955,7 +963,7 @@ app.post('/send-signup-otp', async (req, res) => {
       await transporter.sendMail({
         from: smtpFrom,
         to: email,
-        subject: 'Your Shopper signup verification code',
+        subject: 'Your Matrix signup verification code',
         text: `Your signup verification code is ${otp}. It expires in 10 minutes.`,
         html: `<p>Your signup verification code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
       });
@@ -1342,7 +1350,7 @@ app.post('/profile/email-otp', fetchUser, async (req, res) => {
       await transporter.sendMail({
         from: smtpFrom,
         to: email,
-        subject: 'Your Shopper email change verification code',
+        subject: 'Your Matrix email change verification code',
         text: `Your email change verification code is ${otp}. It expires in 10 minutes.`,
         html: `<p>Your email change verification code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
       });

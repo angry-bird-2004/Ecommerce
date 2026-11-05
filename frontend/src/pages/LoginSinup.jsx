@@ -222,7 +222,7 @@ const LoginSinup = () => {
         {/* <GoogleSignInButton onCredential={handleGoogleCredential} /> */}
 
         <p className="loginsinup-login">
-          {isSignup ? 'Already have an account? ' : 'New to Shopper? '}
+          {isSignup ? 'Already have an account? ' : 'New to Matrix? '}
           <button
             type="button"
             onClick={() => {

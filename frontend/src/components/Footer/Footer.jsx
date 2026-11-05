@@ -14,8 +14,8 @@ const Footer = () => {
         {/* Brand & Identity Section */}
         <div className="footer-brand">
           <div className="footer-logo-wrapper">
-            <img src={footer_logo} alt="Shopper Logo" className="footer-logo-img" />
-            <span className="footer-logo-text">SHOPPER</span>
+            <img src={footer_logo} alt="Matrix Logo" className="footer-logo-img" />
+            <span className="footer-logo-text">Matrix</span>
           </div>
           <p className="footer-tagline">Your ultimate destination for modern shopping and style.</p>
         </div>
@@ -69,7 +69,7 @@ const Footer = () => {
       <div className="footer-bottom">
         <div className="footer-divider"></div>
         <p className="footer-copyright">
-          © {currentYear} <strong>SHOPPER</strong>. All Rights Reserved.
+          © {currentYear} <strong>Matrix</strong>. All Rights Reserved.
         </p>
       </div>
     </footer>
