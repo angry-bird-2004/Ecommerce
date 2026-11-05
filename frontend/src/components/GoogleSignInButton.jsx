@@ -49,6 +49,7 @@ const GoogleSignInButton = ({ onCredential }) => {
 
   useEffect(() => {
     let active = true;
+    const buttonElement = buttonRef.current;
     if (!clientId) {
       setLoadError('Google sign-in is not configured yet.');
       return () => {
@@ -58,7 +59,7 @@ const GoogleSignInButton = ({ onCredential }) => {
 
     loadGoogleIdentity()
       .then((google) => {
-        if (!active || !buttonRef.current) {
+        if (!active || !buttonElement) {
           return;
         }
         setLoadError('');
@@ -71,12 +72,12 @@ const GoogleSignInButton = ({ onCredential }) => {
           },
           auto_select: false,
         });
-        google.accounts.id.renderButton(buttonRef.current, {
+        google.accounts.id.renderButton(buttonElement, {
           theme: 'outline',
           size: 'large',
           text: 'continue_with',
           shape: 'rectangular',
-          width: buttonRef.current.clientWidth,
+          width: buttonElement.clientWidth,
         });
       })
       .catch(() => {
@@ -87,7 +88,7 @@ const GoogleSignInButton = ({ onCredential }) => {
 
     return () => {
       active = false;
-      buttonRef.current?.replaceChildren();
+      buttonElement?.replaceChildren();
     };
   }, [clientId]);
 
