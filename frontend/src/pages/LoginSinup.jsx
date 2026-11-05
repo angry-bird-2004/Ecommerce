@@ -4,7 +4,7 @@ import { toast } from 'react-toastify';
 import './Css/loginsinup.css';
 import { apiUrl } from '../api';
 import { ShopContext } from '../context/ShopContext';
-// import GoogleSignInButton from '../components/GoogleSignInButton';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 const LoginSinup = () => {
   const location = useLocation();
@@ -42,32 +42,63 @@ const LoginSinup = () => {
       : '/';
     navigate(destination, { replace: true });
   };
-  // const handleGoogleCredential = async (credential) => {
-  //   if (isSubmitting) {
-  //     return;
-  //   }
-  //   setIsSubmitting(true);
-  //   try {
-  //     const response = await fetch(apiUrl('/auth/google'), {
-  //       method: 'POST',
-  //       headers: {
-  //         Accept: 'application/json',
-  //         'Content-Type': 'application/json',
-  //       },
-  //       body: JSON.stringify({ credential }),
-  //     });
-  //     const data = await response.json();
-  //     if (!response.ok || !data.success) {
-  //       throw new Error(data.error || 'Google sign-in failed. Please try again.');
-  //     }
-  //     await finishAuthentication(data.token, data.isNewUser ? 'Your account is ready' : 'Welcome back');
-  //   } catch (error) {
-  //     console.error('Google sign-in error:', error);
-  //     toast.error(error.message || 'Google sign-in failed. Please try again.');
-  //   } finally {
-  //     setIsSubmitting(false);
-  //   }
-  // };
+  const handleGoogleCredential = async (credential) => {
+    if (isSubmitting) {
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const response = await fetch(apiUrl('/auth/google'), {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ credential }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || 'Google sign-in failed. Please try again.');
+      }
+      await finishAuthentication(data.token, data.isNewUser ? 'Your account is ready' : 'Welcome back');
+    } catch (error) {
+      console.error('Google sign-in error:', error);
+      toast.error(error.message || 'Google sign-in failed. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    const email = formData.email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast.error('Enter your email address first.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const response = await fetch(apiUrl('/auth/password-reset/request'), {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || 'Could not request a password reset.');
+      }
+      toast.success(data.message || 'If an account exists for that email, a password reset link will be sent.');
+    } catch (error) {
+      console.error('Password reset request error:', error);
+      toast.error(error.message || 'Could not request a password reset.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     setIsSubmitting(true);
@@ -171,6 +202,7 @@ const LoginSinup = () => {
                 placeholder="Password"
                 autoComplete={isSignup ? 'new-password' : 'current-password'}
                 minLength={isSignup ? 8 : undefined}
+                maxLength={isSignup ? 72 : undefined}
                 required
               />
               <button
@@ -183,6 +215,16 @@ const LoginSinup = () => {
                 {showPassword ? 'Hide' : 'Show'}
               </button>
           </div>
+          {!isSignup && (
+            <button
+              type="button"
+              className="forgot-password"
+              onClick={handleForgotPassword}
+              disabled={isSubmitting}
+            >
+              Forgot password?
+            </button>
+          )}
           {isSignup && (
             <div className="password-field">
               <input
@@ -193,6 +235,7 @@ const LoginSinup = () => {
                 placeholder="Confirm password"
                 autoComplete="new-password"
                 minLength={8}
+                maxLength={72}
                 required
               />
               <button
@@ -209,15 +252,15 @@ const LoginSinup = () => {
         </div>
 
         {isSignup && (
-          <p className="signup-password-hint">Use at least 8 characters for your password.</p>
+          <p className="signup-password-hint">Use at least 8 characters. Passwords must not exceed 72 bytes.</p>
         )}
 
         <button className="loginsinup-submit" type="submit" disabled={isSubmitting}>
           {isSubmitting ? 'Please wait…' : 'Continue'}
         </button>
 
-        {/* <div className="google-signin-divider"><span>or</span></div> */}
-        {/* <GoogleSignInButton onCredential={handleGoogleCredential} /> */}
+        <div className="google-signin-divider"><span>or</span></div>
+        <GoogleSignInButton onCredential={handleGoogleCredential} />
         
         <p className="loginsinup-login">
           {isSignup ? 'Already have an account? ' : 'New to Matrix? '}

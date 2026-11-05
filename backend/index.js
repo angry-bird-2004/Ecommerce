@@ -764,12 +764,16 @@ const User = mongoose.model('User', {
     required: true,
     unique: true,
   },
+  googleId: {
+    type: String,
+    unique: true,
+    sparse: true,
+  },
   nameLastChangedAt: Date,
   usernameLastChangedAt: Date,
   emailLastChangedAt: Date,
   password: {
     type: String,
-    required: true,
   },
   cartData: {
     type: Object,
@@ -796,6 +800,13 @@ const ProfileEmailOtp = mongoose.model('ProfileEmailOtp', new mongoose.Schema({
   expiresAt: { type: Date, required: true, expires: 0 },
   lastSentAt: { type: Date, required: true },
   attempts: { type: Number, default: 0 },
+}));
+
+const PasswordResetToken = mongoose.model('PasswordResetToken', new mongoose.Schema({
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
+  tokenHash: { type: String, required: true },
+  expiresAt: { type: Date, required: true, expires: 0 },
+  lastSentAt: { type: Date, required: true },
 }));
 
 // Order Schema
@@ -885,7 +896,10 @@ const hashSignupOtp = (email, otp) =>
   crypto.createHmac('sha256', JWT_SECRET).update(`${email}:${otp}`).digest('hex');
 const hashProfileEmailOtp = (userId, email, otp) =>
   crypto.createHmac('sha256', JWT_SECRET).update(`profile-email:${userId}:${email}:${otp}`).digest('hex');
+const hashPasswordResetToken = (token) =>
+  crypto.createHmac('sha256', JWT_SECRET).update(`password-reset:${token}`).digest('hex');
 const SIGNUP_OTP_GENERIC_MESSAGE = 'If these details are eligible, a verification code will be sent. If you recently requested a code, wait one minute before trying again.';
+const PASSWORD_RESET_GENERIC_MESSAGE = 'If an account exists for that email, a password reset link will be sent.';
 
 app.post('/send-signup-otp', async (req, res) => {
   const email = normalizeEmail(req.body?.email);
@@ -1002,8 +1016,11 @@ app.post('/signup', async (req, res) => {
       });
     }
 
-    if (password.length < 8) {
-      return res.status(400).json({ success: false, error: 'Use at least 8 characters for your password.' });
+    if (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+      return res.status(400).json({
+        success: false,
+        error: 'Use a password between 8 and 72 bytes.',
+      });
     }
     if (password !== confirmPassword) {
       return res.status(400).json({ success: false, error: 'Password and confirm password must match.' });
@@ -1108,8 +1125,8 @@ app.post("/login", async (req, res) => {
 
     const user = await User.findOne({ email });
 
-    if (!user) {
-      return res.status(400).json({ success: false, error: "Wrong Email" });
+    if (!user || typeof user.password !== 'string' || !user.password) {
+      return res.status(400).json({ success: false, error: 'Invalid email or password.' });
     }
 
     const hasPasswordHash = user.password.startsWith('$2');
@@ -1117,7 +1134,7 @@ app.post("/login", async (req, res) => {
       ? await bcrypt.compare(password, user.password)
       : password === user.password;
     if (!passwordMatches) {
-      return res.status(400).json({ success: false, error: "Wrong Password" });
+      return res.status(400).json({ success: false, error: 'Invalid email or password.' });
     }
 
     if (!hasPasswordHash) {
@@ -1131,6 +1148,128 @@ app.post("/login", async (req, res) => {
   } catch (error) {
     console.error("Login error:", error);
     res.status(500).json({ success: false, error: "Server error" });
+  }
+});
+
+app.post('/auth/password-reset/request', async (req, res) => {
+  const email = normalizeEmail(req.body?.email);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, error: 'Enter a valid email address.' });
+  }
+
+  const smtpHost = process.env.SMTP_HOST;
+  const smtpUser = process.env.SMTP_USER;
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpFrom = process.env.SMTP_FROM || smtpUser;
+  const smtpPort = Number(process.env.SMTP_PORT || 587);
+  const smtpSecure = process.env.SMTP_SECURE === 'true';
+  if (!smtpHost || !smtpUser || !smtpPass || !smtpFrom ||
+      !Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
+    console.error('Password reset email delivery is not configured.');
+    return res.status(503).json({
+      success: false,
+      error: 'Password reset is temporarily unavailable. Please try again later.',
+    });
+  }
+
+  try {
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.json({ success: true, message: PASSWORD_RESET_GENERIC_MESSAGE });
+    }
+
+    const now = new Date();
+    const token = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashPasswordResetToken(token);
+    const resetRecord = await PasswordResetToken.findOneAndUpdate(
+      {
+        userId: user._id,
+        $or: [
+          { lastSentAt: { $lte: new Date(now.getTime() - 60_000) } },
+          { lastSentAt: { $exists: false } },
+        ],
+      },
+      {
+        userId: user._id,
+        tokenHash,
+        expiresAt: new Date(now.getTime() + 15 * 60_000),
+        lastSentAt: now,
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+    if (!resetRecord) {
+      return res.json({ success: true, message: PASSWORD_RESET_GENERIC_MESSAGE });
+    }
+
+    const storefrontUrl = (FRONTEND_URL.split(',')[0] || '').trim().replace(/\/+$/, '');
+    const resetUrl = `${storefrontUrl}/reset-password?token=${token}`;
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({
+        from: smtpFrom,
+        to: email,
+        subject: 'Reset your Matrix password',
+        text: `Use this link to set a new password. It expires in 15 minutes: ${resetUrl}`,
+        html: `<p>Use this link to set a new password. It expires in 15 minutes:</p><p><a href="${resetUrl}">Reset your password</a></p>`,
+      });
+    } catch (error) {
+      await PasswordResetToken.deleteOne({ userId: user._id, tokenHash });
+      console.error('Password reset email delivery failed:', error);
+      return res.status(502).json({
+        success: false,
+        error: 'Could not send the password reset email. Please try again later.',
+      });
+    }
+
+    return res.json({ success: true, message: PASSWORD_RESET_GENERIC_MESSAGE });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.json({ success: true, message: PASSWORD_RESET_GENERIC_MESSAGE });
+    }
+    console.error('Password reset request failed:', error);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not request a password reset. Please try again later.',
+    });
+  }
+});
+
+app.post('/auth/password-reset/confirm', async (req, res) => {
+  const token = typeof req.body?.token === 'string' ? req.body.token : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!/^[a-f0-9]{64}$/i.test(token)) {
+    return res.status(400).json({ success: false, error: 'This password reset link is invalid or expired.' });
+  }
+  if (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+    return res.status(400).json({ success: false, error: 'Use a password between 8 and 72 bytes.' });
+  }
+
+  try {
+    const reset = await PasswordResetToken.findOneAndDelete({
+      tokenHash: hashPasswordResetToken(token),
+      expiresAt: { $gt: new Date() },
+    });
+    if (!reset) {
+      return res.status(400).json({ success: false, error: 'This password reset link is invalid or expired.' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const user = await User.findByIdAndUpdate(reset.userId, { password: passwordHash });
+    if (!user) {
+      return res.status(400).json({ success: false, error: 'This password reset link is invalid or expired.' });
+    }
+    return res.json({ success: true, message: 'Your password has been updated. You can now log in.' });
+  } catch (error) {
+    console.error('Password reset confirmation failed:', error);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not reset your password. Please try again.',
+    });
   }
 });
 
@@ -1148,6 +1287,7 @@ app.post('/auth/google', async (req, res) => {
   }
 
   let verifiedEmail = '';
+  let verifiedGoogleId = '';
   try {
     const googleClient = new OAuth2Client();
     const ticket = await googleClient.verifyIdToken({
@@ -1155,12 +1295,23 @@ app.post('/auth/google', async (req, res) => {
       audience: googleClientId,
     });
     const profile = ticket.getPayload();
+    verifiedGoogleId = profile?.sub || '';
     verifiedEmail = normalizeEmail(profile?.email);
-    if (!profile?.sub || !verifiedEmail || profile.email_verified !== true) {
+    if (!verifiedGoogleId || !verifiedEmail || profile.email_verified !== true) {
       return res.status(401).json({ success: false, error: 'Google could not verify this account.' });
     }
 
-    let user = await User.findOne({ email: verifiedEmail });
+    let user = await User.findOne({ googleId: verifiedGoogleId });
+    if (!user) {
+      user = await User.findOne({ email: verifiedEmail });
+      if (user?.googleId && user.googleId !== verifiedGoogleId) {
+        return res.status(409).json({
+          success: false,
+          error: 'This email is already linked to a different Google account.',
+        });
+      }
+    }
+
     const isNewUser = !user;
     if (!user) {
       const cart = {};
@@ -1172,9 +1323,13 @@ app.post('/auth/google', async (req, res) => {
           ? profile.name.trim().slice(0, 80)
           : verifiedEmail.split('@')[0],
         email: verifiedEmail,
-        password: await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12),
+        googleId: verifiedGoogleId,
+        password: null,
         cartData: cart,
       });
+      await user.save();
+    } else if (!user.googleId) {
+      user.googleId = verifiedGoogleId;
       await user.save();
     }
 
@@ -1183,10 +1338,23 @@ app.post('/auth/google', async (req, res) => {
   } catch (error) {
     if (error.code === 11000) {
       try {
-        const user = await User.findOne({ email: verifiedEmail });
-        if (user) {
+        let user = await User.findOne({ googleId: verifiedGoogleId });
+        if (!user && verifiedEmail) {
+          user = await User.findOne({ email: verifiedEmail });
+        }
+        if (user && (!user.googleId || user.googleId === verifiedGoogleId)) {
+          if (!user.googleId) {
+            user.googleId = verifiedGoogleId;
+            await user.save();
+          }
           const token = jwt.sign({ user: { id: user.id } }, JWT_SECRET);
           return res.json({ success: true, token, isNewUser: false });
+        }
+        if (user?.googleId && user.googleId !== verifiedGoogleId) {
+          return res.status(409).json({
+            success: false,
+            error: 'This email is already linked to a different Google account.',
+          });
         }
       } catch (lookupError) {
         console.error('Google sign-in account lookup failed:', lookupError);

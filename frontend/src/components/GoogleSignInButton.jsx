@@ -76,7 +76,7 @@ const GoogleSignInButton = ({ onCredential }) => {
           size: 'large',
           text: 'continue_with',
           shape: 'rectangular',
-          width: 360,
+          width: buttonRef.current.clientWidth,
         });
       })
       .catch(() => {
