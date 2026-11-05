@@ -4,8 +4,11 @@ This repository contains three independent applications. Create three Vercel
 projects from the same Git repository and set each project's **Root Directory**
 to the directory shown below. Do not deploy from the repository root.
 
-| Project | Root Directory | Build command | Output directory |e 
-- API: `https://ecombackend-ochre-rho.vercel.app`
+| Project | Root Directory | Build command | Output directory |
+| --- | --- | --- | --- |
+| API | `backend` | Vercel default | Vercel default |
+| Storefront | `frontend` | `npm run build` | `build` |
+| Admin | `admin` | `npm run build` | `dist` |
 
 The storefront and admin projects include SPA rewrites for client-side routes.
 The backend rewrites every `/api/*` URL to one Vercel Function, which forwards

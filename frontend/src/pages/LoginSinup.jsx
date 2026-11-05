@@ -42,34 +42,32 @@ const LoginSinup = () => {
       : '/';
     navigate(destination, { replace: true });
   };
-
-  const handleGoogleCredential = async (credential) => {
-    if (isSubmitting) {
-      return;
-    }
-    setIsSubmitting(true);
-    try {
-      const response = await fetch(apiUrl('/auth/google'), {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ credential }),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || 'Google sign-in failed. Please try again.');
-      }
-      await finishAuthentication(data.token, data.isNewUser ? 'Your account is ready' : 'Welcome back');
-    } catch (error) {
-      console.error('Google sign-in error:', error);
-      toast.error(error.message || 'Google sign-in failed. Please try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
+  // const handleGoogleCredential = async (credential) => {
+  //   if (isSubmitting) {
+  //     return;
+  //   }
+  //   setIsSubmitting(true);
+  //   try {
+  //     const response = await fetch(apiUrl('/auth/google'), {
+  //       method: 'POST',
+  //       headers: {
+  //         Accept: 'application/json',
+  //         'Content-Type': 'application/json',
+  //       },
+  //       body: JSON.stringify({ credential }),
+  //     });
+  //     const data = await response.json();
+  //     if (!response.ok || !data.success) {
+  //       throw new Error(data.error || 'Google sign-in failed. Please try again.');
+  //     }
+  //     await finishAuthentication(data.token, data.isNewUser ? 'Your account is ready' : 'Welcome back');
+  //   } catch (error) {
+  //     console.error('Google sign-in error:', error);
+  //     toast.error(error.message || 'Google sign-in failed. Please try again.');
+  //   } finally {
+  //     setIsSubmitting(false);
+  //   }
+  // };
   const handleSubmit = async (event) => {
     event.preventDefault();
     setIsSubmitting(true);
@@ -220,7 +218,7 @@ const LoginSinup = () => {
 
         {/* <div className="google-signin-divider"><span>or</span></div> */}
         {/* <GoogleSignInButton onCredential={handleGoogleCredential} /> */}
-
+        
         <p className="loginsinup-login">
           {isSignup ? 'Already have an account? ' : 'New to Matrix? '}
           <button
