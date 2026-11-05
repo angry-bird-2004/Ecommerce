@@ -890,6 +890,48 @@ const getPricedOrderSnapshot = async (cartData) => {
 };
 
 const normalizeEmail = (email) => typeof email === 'string' ? email.trim().toLowerCase() : '';
+const getAvailableGoogleUsername = async (email, userId) => {
+  const emailName = email.split('@')[0].toLowerCase().replace(/[^a-z0-9._]/g, '').slice(0, 30);
+  const base = emailName.length >= 3 ? emailName : 'googleuser';
+  const isAvailable = async (username) => {
+    const query = { username };
+    if (userId) {
+      query._id = { $ne: userId };
+    }
+    return !await User.exists(query);
+  };
+
+  if (await isAvailable(base)) {
+    return base;
+  }
+
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const suffix = String(crypto.randomInt(1000, 10_000));
+    const username = `${base.slice(0, 30 - suffix.length)}${suffix}`;
+    if (await isAvailable(username)) {
+      return username;
+    }
+  }
+
+  throw new Error('Could not generate a unique username for the Google account. Please try again.');
+};
+const saveGoogleUser = async (user, email) => {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (!user.username) {
+      user.username = await getAvailableGoogleUsername(email, user._id);
+    }
+    try {
+      await user.save();
+      return;
+    } catch (error) {
+      if (error.code !== 11000 || !error.keyPattern?.username) {
+        throw error;
+      }
+      user.username = undefined;
+    }
+  }
+  throw new Error('Could not save a unique username for the Google account.');
+};
 const PROFILE_EDIT_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 const PROFILE_NAME_EDIT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const hashSignupOtp = (email, otp) =>
@@ -1327,10 +1369,10 @@ app.post('/auth/google', async (req, res) => {
         password: null,
         cartData: cart,
       });
-      await user.save();
-    } else if (!user.googleId) {
+      await saveGoogleUser(user, verifiedEmail);
+    } else if (!user.googleId || !user.username) {
       user.googleId = verifiedGoogleId;
-      await user.save();
+      await saveGoogleUser(user, verifiedEmail);
     }
 
     const token = jwt.sign({ user: { id: user.id } }, JWT_SECRET);
@@ -1343,9 +1385,9 @@ app.post('/auth/google', async (req, res) => {
           user = await User.findOne({ email: verifiedEmail });
         }
         if (user && (!user.googleId || user.googleId === verifiedGoogleId)) {
-          if (!user.googleId) {
+          if (!user.googleId || !user.username) {
             user.googleId = verifiedGoogleId;
-            await user.save();
+            await saveGoogleUser(user, verifiedEmail);
           }
           const token = jwt.sign({ user: { id: user.id } }, JWT_SECRET);
           return res.json({ success: true, token, isNewUser: false });
