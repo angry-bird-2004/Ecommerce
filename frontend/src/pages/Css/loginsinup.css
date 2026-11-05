@@ -97,6 +97,24 @@
   text-align: left;
 }
 
+.loginsinup-container .forgot-password {
+  align-self: flex-end;
+  width: auto;
+  margin: -8px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #e83d4b;
+  font-size: 0.875rem;
+  box-shadow: none;
+}
+
+.loginsinup-container .forgot-password:hover {
+  transform: none;
+  box-shadow: none;
+  text-decoration: underline;
+}
+
 .loginsinup-container .signup-resend {
   width: auto;
   margin: 12px 0 0;
@@ -116,6 +134,40 @@
 .loginsinup-container button:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.google-signin-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.google-signin-divider::before,
+.google-signin-divider::after {
+  flex: 1;
+  height: 1px;
+  background: var(--border-color, #ddd);
+  content: '';
+}
+
+.google-signin,
+.google-signin-button {
+  width: 100%;
+}
+
+.google-signin {
+  display: flex;
+  justify-content: center;
+  min-height: 40px;
+}
+
+.google-signin-message {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
 }
 
 /* Login link */

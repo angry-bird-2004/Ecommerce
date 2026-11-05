@@ -49,6 +49,9 @@ Values from local `.env` files are not uploaded automatically.
 Signup sends a six-digit verification code to the supplied email address. Codes
 expire after 10 minutes, can be requested once per minute, and allow up to five
 verification attempts. The API stores only a keyed hash of each code in MongoDB.
+Password reset links are also sent through the configured SMTP service, expire
+after 15 minutes, and are stored as keyed hashes. Google-linked accounts can set
+a password through this reset flow and then use either sign-in method.
 
 Google sign-in uses Google Identity Services in the storefront and verifies the
 returned ID token in the API. Create an OAuth 2.0 Web application client in

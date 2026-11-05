@@ -935,12 +935,12 @@ button:not(:disabled) {
   border-color: var(--accent-color);
 }
 
-.loginsinup-container button:not(.toggle-password):not(.loginsinup-login button) {
+.loginsinup-container button:not(.toggle-password):not(.forgot-password):not(.loginsinup-login button) {
   border-radius: 999px;
   background: var(--accent-color);
 }
 
-.loginsinup-container button:not(.toggle-password):not(.loginsinup-login button):hover {
+.loginsinup-container button:not(.toggle-password):not(.forgot-password):not(.loginsinup-login button):hover {
   background: var(--accent-strong, var(--accent-color));
 }
 
