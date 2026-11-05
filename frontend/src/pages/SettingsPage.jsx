@@ -78,15 +78,15 @@ const SettingsPage = ({ theme, onThemeToggle }) => {
   const saveProfile = async (event) => {
     event.preventDefault();
     setProfileMessage('');
-    // const emailChanged = profileForm.email.trim().toLowerCase() !== profile.email;
-    // if (emailChanged && otpSentTo !== profileForm.email.trim().toLowerCase()) {
-    //   setProfileMessage('Request a verification code for your new email address before saving.');
-    //   return;
-    // }
-    // if (emailChanged && !/^\d{6}$/.test(emailOtp)) {
-    //   setProfileMessage('Enter the six-digit verification code sent to your new email.');
-    //   return;
-    // }
+    const emailChanged = profileForm.email.trim().toLowerCase() !== profile.email;
+    if (emailChanged && otpSentTo !== profileForm.email.trim().toLowerCase()) {
+      setProfileMessage('Request a verification code for your new email address before saving.');
+      return;
+    }
+    if (emailChanged && !/^\d{6}$/.test(emailOtp)) {
+      setProfileMessage('Enter the six-digit verification code sent to your new email.');
+      return;
+    }
     setSavingProfile(true);
     try {
       const response = await fetch(apiUrl('/profile'), {
@@ -95,11 +95,7 @@ const SettingsPage = ({ theme, onThemeToggle }) => {
           'Content-Type': 'application/json',
           'auth-token': token,
         },
-        // body: JSON.stringify({ ...profileForm, otp: emailChanged ? emailOtp : undefined }),
-        body: JSON.stringify({ 
-          name: profileForm.name, 
-          username: profileForm.username 
-        }),
+        body: JSON.stringify({ ...profileForm, otp: emailChanged ? emailOtp : undefined }),
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
@@ -241,21 +237,20 @@ const SettingsPage = ({ theme, onThemeToggle }) => {
                     id="settings-email"
                     type="email"
                     value={profileForm.email}
-                    // onChange={(event) => {
-                    //   const email = event.target.value;
-                    //   setProfileForm((current) => ({ ...current, email }));
-                    //   if (email.trim().toLowerCase() !== otpSentTo) {
-                    //     setOtpSentTo('');
-                    //     setEmailOtp('');
-                    //   }
-                    // }}
+                    onChange={(event) => {
+                      const email = event.target.value;
+                      setProfileForm((current) => ({ ...current, email }));
+                      if (email.trim().toLowerCase() !== otpSentTo) {
+                        setOtpSentTo('');
+                        setEmailOtp('');
+                      }
+                    }}
                     maxLength="254"
-                    // disabled={emailChangeLocked}
-                    disabled={true}
+                    disabled={emailChangeLocked}
                     required
                   />
                 </label>
-                {/* {emailChangeLocked ? (
+                {emailChangeLocked ? (
                   <span className="settings-profile-hint">
                     You can change your email again on {new Date(profile.emailChangeAvailableAt).toLocaleDateString()}.
                   </span>
@@ -286,10 +281,7 @@ const SettingsPage = ({ theme, onThemeToggle }) => {
                       </label>
                     )}
                   </div>
-                ) : null} */}
-                <span className="settings-profile-hint">
-                  Email address cannot be edited.
-                </span>
+                ) : null}
                 <div className="settings-profile-actions">
                   <button type="submit" disabled={savingProfile}>
                     {savingProfile ? 'Saving…' : 'Save profile'}
