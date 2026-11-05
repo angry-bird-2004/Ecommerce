@@ -72,7 +72,7 @@ const Shop = () => {
             <img src={heroProduct.image} alt={heroProduct.name} />
           ) : (
             <div className="home-hero-placeholder" aria-hidden="true">
-              <span>SHOPPER</span>
+              <span>Matrix</span>
             </div>
           )}
           <span className="home-hero-stamp">A LITTLE<br />SOMETHING<br />SPECIAL</span>

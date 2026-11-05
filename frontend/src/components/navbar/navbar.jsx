@@ -189,9 +189,9 @@ const Navbar = () => {
       <div className="navbar-container" ref={headerRef}>
         
         {/* Brand Logo */}
-        <Link to="/" className="nav-logo" onClick={closeMenu} aria-label="Shopper home">
-          <img src={logo} alt="Shopper Logo" />
-          <span>Shopper</span>
+        <Link to="/" className="nav-logo" onClick={closeMenu} aria-label="Matrix home">
+          <img src={logo} alt="Matrix Logo" />
+          <span>Matrix</span>
         </Link>
 
         {/* Mobile Dropdown Button */}

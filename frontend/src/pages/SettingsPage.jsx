@@ -9,10 +9,13 @@ const activeStatuses = new Set(['pending', 'confirmed', 'processing', 'shipped']
 
 const SettingsPage = ({ theme, onThemeToggle }) => {
   const [profile, setProfile] = useState(null);
-  const [profileForm, setProfileForm] = useState({ name: '', email: '' });
+  const [profileForm, setProfileForm] = useState({ name: '', username: '', email: '' });
   const [editingProfile, setEditingProfile] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMessage, setProfileMessage] = useState('');
+  const [emailOtp, setEmailOtp] = useState('');
+  const [otpSentTo, setOtpSentTo] = useState('');
+  const [requestingEmailOtp, setRequestingEmailOtp] = useState(false);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(Boolean(localStorage.getItem('auth-token')));
   const [error, setError] = useState('');
@@ -46,7 +49,11 @@ const SettingsPage = ({ theme, onThemeToggle }) => {
       .then(([profileData, orderData]) => {
         if (!active) return;
         setProfile(profileData.profile);
-        setProfileForm({ name: profileData.profile.name, email: profileData.profile.email });
+        setProfileForm({
+          name: profileData.profile.name,
+          username: profileData.profile.username || '',
+          email: profileData.profile.email,
+        });
         const loadedOrders = Array.isArray(orderData.orders) ? orderData.orders : [];
         setOrders(loadedOrders.filter((order) =>
           activeStatuses.has(String(order.status).toLowerCase())
@@ -71,6 +78,15 @@ const SettingsPage = ({ theme, onThemeToggle }) => {
   const saveProfile = async (event) => {
     event.preventDefault();
     setProfileMessage('');
+    const emailChanged = profileForm.email.trim().toLowerCase() !== profile.email;
+    if (emailChanged && otpSentTo !== profileForm.email.trim().toLowerCase()) {
+      setProfileMessage('Request a verification code for your new email address before saving.');
+      return;
+    }
+    if (emailChanged && !/^\d{6}$/.test(emailOtp)) {
+      setProfileMessage('Enter the six-digit verification code sent to your new email.');
+      return;
+    }
     setSavingProfile(true);
     try {
       const response = await fetch(apiUrl('/profile'), {
@@ -79,15 +95,21 @@ const SettingsPage = ({ theme, onThemeToggle }) => {
           'Content-Type': 'application/json',
           'auth-token': token,
         },
-        body: JSON.stringify(profileForm),
+        body: JSON.stringify({ ...profileForm, otp: emailChanged ? emailOtp : undefined }),
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Could not update your profile');
       }
       setProfile(data.profile);
-      setProfileForm({ name: data.profile.name, email: data.profile.email });
+      setProfileForm({
+        name: data.profile.name,
+        username: data.profile.username || '',
+        email: data.profile.email,
+      });
       setEditingProfile(false);
+      setEmailOtp('');
+      setOtpSentTo('');
       setProfileMessage('Profile updated');
     } catch (saveError) {
       setProfileMessage(saveError.message || 'Could not update your profile');
@@ -95,6 +117,39 @@ const SettingsPage = ({ theme, onThemeToggle }) => {
       setSavingProfile(false);
     }
   };
+
+  const requestEmailOtp = async () => {
+    setProfileMessage('');
+    setRequestingEmailOtp(true);
+    try {
+      const email = profileForm.email.trim().toLowerCase();
+      const response = await fetch(apiUrl('/profile/email-otp'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'auth-token': token,
+        },
+        body: JSON.stringify({ email }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Could not send a verification code');
+      }
+      setOtpSentTo(email);
+      setEmailOtp('');
+      setProfileMessage(data.message);
+    } catch (requestError) {
+      setOtpSentTo('');
+      setProfileMessage(requestError.message || 'Could not send a verification code');
+    } finally {
+      setRequestingEmailOtp(false);
+    }
+  };
+
+  const nameChangeLocked = profile?.nameChangeAllowed === false;
+  const usernameChangeLocked = profile?.usernameChangeAllowed === false;
+  const emailChangeLocked = profile?.emailChangeAllowed === false;
+  const emailChanged = profileForm.email.trim().toLowerCase() !== profile?.email;
 
   return (
     <main className="settings-page">
@@ -145,8 +200,36 @@ const SettingsPage = ({ theme, onThemeToggle }) => {
                     value={profileForm.name}
                     onChange={(event) => setProfileForm((current) => ({ ...current, name: event.target.value }))}
                     maxLength="80"
+                    disabled={nameChangeLocked}
                     required
                   />
+                  <span className="settings-profile-hint">
+                    {nameChangeLocked
+                      ? `You can change your name again on ${new Date(profile.nameChangeAvailableAt).toLocaleDateString()}.`
+                      : 'Your name can be changed once every 24 hours.'}
+                  </span>
+                </label>
+                <label htmlFor="settings-username">
+                  Username
+                  <input
+                    id="settings-username"
+                    value={profileForm.username}
+                    onChange={(event) => setProfileForm((current) => ({
+                      ...current,
+                      username: event.target.value,
+                    }))}
+                    minLength="3"
+                    maxLength="30"
+                    pattern="[A-Za-z0-9._]{3,30}"
+                    title="Use 3–30 letters, numbers, dots, or underscores."
+                    disabled={usernameChangeLocked}
+                    required
+                  />
+                  <span className="settings-profile-hint">
+                    {usernameChangeLocked
+                      ? `You can change your username again on ${new Date(profile.usernameChangeAvailableAt).toLocaleDateString()}.`
+                      : 'Your username must be unique and can be changed once every 7 days.'}
+                  </span>
                 </label>
                 <label htmlFor="settings-email">
                   Email address
@@ -154,18 +237,64 @@ const SettingsPage = ({ theme, onThemeToggle }) => {
                     id="settings-email"
                     type="email"
                     value={profileForm.email}
-                    onChange={(event) => setProfileForm((current) => ({ ...current, email: event.target.value }))}
+                    onChange={(event) => {
+                      const email = event.target.value;
+                      setProfileForm((current) => ({ ...current, email }));
+                      if (email.trim().toLowerCase() !== otpSentTo) {
+                        setOtpSentTo('');
+                        setEmailOtp('');
+                      }
+                    }}
                     maxLength="254"
+                    disabled={emailChangeLocked}
                     required
                   />
                 </label>
+                {emailChangeLocked ? (
+                  <span className="settings-profile-hint">
+                    You can change your email again on {new Date(profile.emailChangeAvailableAt).toLocaleDateString()}.
+                  </span>
+                ) : emailChanged ? (
+                  <div className="settings-email-verification">
+                    <button
+                      type="button"
+                      onClick={requestEmailOtp}
+                      disabled={requestingEmailOtp || !profileForm.email.trim()}
+                    >
+                      {requestingEmailOtp ? 'Sending…' : otpSentTo === profileForm.email.trim().toLowerCase()
+                        ? 'Send another code' : 'Send verification code'}
+                    </button>
+                    {otpSentTo === profileForm.email.trim().toLowerCase() && (
+                      <label htmlFor="settings-email-otp">
+                        Verification code
+                        <input
+                          id="settings-email-otp"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          pattern="[0-9]{6}"
+                          maxLength="6"
+                          value={emailOtp}
+                          onChange={(event) => setEmailOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                          required
+                        />
+                        <span className="settings-profile-hint">The code expires in 10 minutes.</span>
+                      </label>
+                    )}
+                  </div>
+                ) : null}
                 <div className="settings-profile-actions">
                   <button type="submit" disabled={savingProfile}>
                     {savingProfile ? 'Saving…' : 'Save profile'}
                   </button>
                   <button type="button" onClick={() => {
-                    setProfileForm({ name: profile.name, email: profile.email });
+                    setProfileForm({
+                      name: profile.name,
+                      username: profile.username || '',
+                      email: profile.email,
+                    });
                     setEditingProfile(false);
+                    setEmailOtp('');
+                    setOtpSentTo('');
                   }} disabled={savingProfile}>
                     Cancel
                   </button>
@@ -177,13 +306,17 @@ const SettingsPage = ({ theme, onThemeToggle }) => {
                   <span className="settings-avatar settings-avatar-large">{profileInitials || <FiUser aria-hidden="true" />}</span>
                   <div>
                     <strong>{profile.name}</strong>
-                    <span>Shopper account</span>
+                    <span>{profile.username ? `@${profile.username}` : 'Username not set'}</span>
                   </div>
                 </div>
                 <dl className="settings-profile-details">
                   <div>
                     <dt><FiUser aria-hidden="true" /> Name</dt>
                     <dd>{profile.name}</dd>
+                  </div>
+                  <div>
+                    <dt><FiUser aria-hidden="true" /> Username</dt>
+                    <dd>{profile.username ? `@${profile.username}` : 'Not set'}</dd>
                   </div>
                   <div>
                     <dt><FiMail aria-hidden="true" /> Email</dt>

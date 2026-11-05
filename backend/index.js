@@ -8,7 +8,9 @@ const app = express();
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { OAuth2Client } = require('google-auth-library');
 const multer = require('multer');
+const nodemailer = require('nodemailer');
 const cors = require('cors');
 const { decreaseCartItem, removeCartItem } = require('./cart-utils');
 const { buildOrderSnapshot } = require('./order-utils');
@@ -747,11 +749,24 @@ const User = mongoose.model('User', {
     type: String,
     required: true,
   },
+  username: {
+    type: String,
+    trim: true,
+    lowercase: true,
+    unique: true,
+    sparse: true,
+    minlength: 3,
+    maxlength: 30,
+    match: /^[a-z0-9._]+$/,
+  },
   email: {
     type: String,
     required: true,
     unique: true,
   },
+  nameLastChangedAt: Date,
+  usernameLastChangedAt: Date,
+  emailLastChangedAt: Date,
   password: {
     type: String,
     required: true,
@@ -765,6 +780,23 @@ const User = mongoose.model('User', {
     default: Date.now,
   },
 });
+
+const SignupOtp = mongoose.model('SignupOtp', new mongoose.Schema({
+  email: { type: String, required: true, unique: true },
+  codeHash: { type: String, required: true },
+  expiresAt: { type: Date, required: true, expires: 0 },
+  lastSentAt: { type: Date, required: true },
+  attempts: { type: Number, default: 0 },
+}));
+
+const ProfileEmailOtp = mongoose.model('ProfileEmailOtp', new mongoose.Schema({
+  userId: { type: mongoose.Schema.Types.ObjectId, required: true, unique: true },
+  email: { type: String, required: true },
+  codeHash: { type: String, required: true },
+  expiresAt: { type: Date, required: true, expires: 0 },
+  lastSentAt: { type: Date, required: true },
+  attempts: { type: Number, default: 0 },
+}));
 
 // Order Schema
 const Order = mongoose.model("Order", {
@@ -846,25 +878,181 @@ const getPricedOrderSnapshot = async (cartData) => {
   };
 };
 
+const normalizeEmail = (email) => typeof email === 'string' ? email.trim().toLowerCase() : '';
+const PROFILE_EDIT_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+const PROFILE_NAME_EDIT_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const hashSignupOtp = (email, otp) =>
+  crypto.createHmac('sha256', JWT_SECRET).update(`${email}:${otp}`).digest('hex');
+const hashProfileEmailOtp = (userId, email, otp) =>
+  crypto.createHmac('sha256', JWT_SECRET).update(`profile-email:${userId}:${email}:${otp}`).digest('hex');
+const SIGNUP_OTP_GENERIC_MESSAGE = 'If these details are eligible, a verification code will be sent. If you recently requested a code, wait one minute before trying again.';
+
+app.post('/send-signup-otp', async (req, res) => {
+  const email = normalizeEmail(req.body?.email);
+  const username = typeof req.body?.username === 'string'
+    ? req.body.username.trim().toLowerCase()
+    : '';
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(email)) {
+    return res.status(400).json({ success: false, error: 'Enter a valid email address.' });
+  }
+  if (!/^[a-z0-9._]{3,30}$/.test(username)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Choose a username with 3–30 letters, numbers, dots, or underscores.',
+    });
+  }
+
+  const smtpHost = process.env.SMTP_HOST;
+  const smtpUser = process.env.SMTP_USER;
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpFrom = process.env.SMTP_FROM || smtpUser;
+  const smtpPort = Number(process.env.SMTP_PORT || 587);
+  const smtpSecure = process.env.SMTP_SECURE === 'true';
+  if (!smtpHost || !smtpUser || !smtpPass || !smtpFrom ||
+      !Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
+    return res.status(503).json({
+      success: false,
+      error: 'Email delivery is not configured. Please contact the store administrator.',
+    });
+  }
+  
+  try {
+    const [existingEmail, existingUsername] = await Promise.all([
+      User.exists({ email }),
+      User.exists({ username }),
+    ]);
+    if (existingEmail) {
+      return res.status(409).json({ success: false, error: 'Email is already registered. Use another email address.' });
+    }
+    if (existingUsername) {
+      return res.status(409).json({ success: false, error: 'Username is already taken. Choose another username.' });
+    }
+  } catch (error) {
+    console.error('Signup availability check failed:', error);
+    return res.status(500).json({ success: false, error: 'Could not check email and username availability.' });
+  }
+
+  try {
+    const now = new Date();
+    const currentOtp = await SignupOtp.findOne({ email });
+    if (currentOtp && currentOtp.lastSentAt.getTime() > now.getTime() - 60_000) {
+      return res.json({ success: true, message: SIGNUP_OTP_GENERIC_MESSAGE });
+    }
+
+    const otp = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+    await SignupOtp.findOneAndUpdate(
+      { email },
+      {
+        email,
+        codeHash: hashSignupOtp(email, otp),
+        expiresAt: new Date(now.getTime() + 10 * 60_000),
+        lastSentAt: now,
+        attempts: 0,
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({
+        from: smtpFrom,
+        to: email,
+        subject: 'Your Matrix signup verification code',
+        text: `Your signup verification code is ${otp}. It expires in 10 minutes.`,
+        html: `<p>Your signup verification code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
+      });
+    } catch (error) {
+      await SignupOtp.deleteOne({ email, codeHash: hashSignupOtp(email, otp) });
+      console.error('Signup verification email delivery failed:', error.message);
+      return res.status(502).json({
+        success: false,
+        error: 'Could not send the verification email. Please try again later.',
+      });
+    }
+
+    return res.json({ success: true, message: SIGNUP_OTP_GENERIC_MESSAGE });
+  } catch (error) {
+    console.error('Signup verification request failed:', error);
+    return res.status(500).json({ success: false, error: 'Could not send a verification code.' });
+  }
+});
+
 // Signup API
 app.post('/signup', async (req, res) => {
   try {
-    const { username, email, password } = req.body;
+    const { name, password, confirmPassword, otp } = req.body || {};
+    const username = typeof req.body?.username === 'string'
+      ? req.body.username.trim().toLowerCase()
+      : '';
+    const email = normalizeEmail(req.body?.email);
 
-    if (typeof username !== 'string' || typeof email !== 'string' ||
-        typeof password !== 'string' || !username.trim() || !email.trim() || !password) {
-      return res.status(400).json({ success: false, error: "All fields are required" });
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 80 ||
+        !/^[a-z0-9._]{3,30}$/.test(username) || !email ||
+        typeof password !== 'string' || !password ||
+        typeof confirmPassword !== 'string' || !confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        error: 'Enter a name, a username (3–30 letters, numbers, dots, or underscores), email, and both password fields.',
+      });
     }
 
-    const trimmedEmail = email.trim().toLowerCase();
+    if (password.length < 8) {
+      return res.status(400).json({ success: false, error: 'Use at least 8 characters for your password.' });
+    }
+    if (password !== confirmPassword) {
+      return res.status(400).json({ success: false, error: 'Password and confirm password must match.' });
+    }
+
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(trimmedEmail)) {
+    if (!emailRegex.test(email)) {
       return res.status(400).json({ success: false, error: "Invalid email format" });
     }
 
-    const check = await User.findOne({ email: trimmedEmail });
-    if (check) {
-      return res.status(400).json({ success: false, error: "Email already exists" });
+    if (typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
+      return res.status(400).json({ success: false, error: 'Enter the six-digit verification code.' });
+    }
+
+    const verification = await SignupOtp.findOneAndUpdate(
+      {
+        email,
+        expiresAt: { $gt: new Date() },
+        attempts: { $lt: 5 },
+      },
+      { $inc: { attempts: 1 } },
+      { new: true },
+    );
+    if (!verification) {
+      return res.status(400).json({
+        success: false,
+        error: 'The verification code is invalid or expired. Request a new code and try again.',
+      });
+    }
+
+    const expectedHash = Buffer.from(verification.codeHash, 'hex');
+    const suppliedHash = Buffer.from(hashSignupOtp(email, otp), 'hex');
+    if (expectedHash.length !== suppliedHash.length ||
+        !crypto.timingSafeEqual(expectedHash, suppliedHash)) {
+      return res.status(400).json({
+        success: false,
+        error: 'The verification code is invalid or expired. Request a new code and try again.',
+      });
+    }
+
+    const [existingEmail, existingUsername] = await Promise.all([
+      User.exists({ email }),
+      User.exists({ username }),
+    ]);
+    if (existingEmail) {
+      return res.status(400).json({ success: false, error: 'Email already exists.' });
+    }
+    if (existingUsername) {
+      return res.status(409).json({ success: false, error: 'That username is already taken. Choose another one.' });
     }
 
     // Create default cart data safely
@@ -875,13 +1063,15 @@ app.post('/signup', async (req, res) => {
 
     const passwordHash = await bcrypt.hash(password, 12);
     const user = new User({
-      name: username.trim(),
-      email: trimmedEmail,
+      name: name.trim(),
+      username,
+      email,
       password: passwordHash,
       cartData: cart,
     });
 
     await user.save();
+    await SignupOtp.deleteOne({ email });
 
     const data = { user: { id: user.id } };
     const token = jwt.sign(data, JWT_SECRET);
@@ -889,6 +1079,9 @@ app.post('/signup', async (req, res) => {
     res.json({ success: true, token });
   } catch (error) {
     if (error.code === 11000) {
+      if (error.keyPattern?.username || error.keyValue?.username) {
+        return res.status(409).json({ success: false, error: 'That username is already taken. Choose another one.' });
+      }
       return res.status(400).json({ success: false, error: "Email already exists" });
     }
     console.error("Signup error:", error);
@@ -941,6 +1134,69 @@ app.post("/login", async (req, res) => {
   }
 });
 
+app.post('/auth/google', async (req, res) => {
+  const googleClientId = process.env.GOOGLE_CLIENT_ID;
+  const credential = typeof req.body?.credential === 'string' ? req.body.credential : '';
+  if (!googleClientId) {
+    return res.status(503).json({
+      success: false,
+      error: 'Google sign-in is not configured on this server.',
+    });
+  }
+  if (!credential || credential.length > 10_000) {
+    return res.status(400).json({ success: false, error: 'A valid Google credential is required.' });
+  }
+
+  let verifiedEmail = '';
+  try {
+    const googleClient = new OAuth2Client();
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: googleClientId,
+    });
+    const profile = ticket.getPayload();
+    verifiedEmail = normalizeEmail(profile?.email);
+    if (!profile?.sub || !verifiedEmail || profile.email_verified !== true) {
+      return res.status(401).json({ success: false, error: 'Google could not verify this account.' });
+    }
+
+    let user = await User.findOne({ email: verifiedEmail });
+    const isNewUser = !user;
+    if (!user) {
+      const cart = {};
+      for (let productId = 0; productId < 300; productId++) {
+        cart[productId] = 0;
+      }
+      user = new User({
+        name: typeof profile.name === 'string' && profile.name.trim()
+          ? profile.name.trim().slice(0, 80)
+          : verifiedEmail.split('@')[0],
+        email: verifiedEmail,
+        password: await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12),
+        cartData: cart,
+      });
+      await user.save();
+    }
+
+    const token = jwt.sign({ user: { id: user.id } }, JWT_SECRET);
+    return res.json({ success: true, token, isNewUser });
+  } catch (error) {
+    if (error.code === 11000) {
+      try {
+        const user = await User.findOne({ email: verifiedEmail });
+        if (user) {
+          const token = jwt.sign({ user: { id: user.id } }, JWT_SECRET);
+          return res.json({ success: true, token, isNewUser: false });
+        }
+      } catch (lookupError) {
+        console.error('Google sign-in account lookup failed:', lookupError);
+      }
+    }
+    console.error('Google sign-in error:', error);
+    return res.status(401).json({ success: false, error: 'Google sign-in failed. Please try again.' });
+  }
+});
+
 // New collections API
 app.get('/newcollections', async (req, res) => {
   try {
@@ -982,13 +1238,36 @@ const fetchUser = async (req, res, next) => {
 
 app.get('/profile', fetchUser, async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select('name email date').lean();
+    const user = await User.findById(req.user.id)
+      .select('name username email date nameLastChangedAt usernameLastChangedAt emailLastChangedAt')
+      .lean();
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
+    const now = Date.now();
     res.json({
       success: true,
-      profile: { name: user.name, email: user.email, createdAt: user.date },
+      profile: {
+        name: user.name,
+        username: user.username || '',
+        email: user.email,
+        createdAt: user.date,
+        nameChangeAvailableAt: user.nameLastChangedAt
+          ? new Date(user.nameLastChangedAt.getTime() + PROFILE_NAME_EDIT_INTERVAL_MS)
+          : null,
+        usernameChangeAvailableAt: user.usernameLastChangedAt
+          ? new Date(user.usernameLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS)
+          : null,
+        emailChangeAvailableAt: user.emailLastChangedAt
+          ? new Date(user.emailLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS)
+          : null,
+        nameChangeAllowed: !user.nameLastChangedAt ||
+          user.nameLastChangedAt.getTime() + PROFILE_NAME_EDIT_INTERVAL_MS <= now,
+        usernameChangeAllowed: !user.usernameLastChangedAt ||
+          user.usernameLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS <= now,
+        emailChangeAllowed: !user.emailLastChangedAt ||
+          user.emailLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS <= now,
+      },
     });
   } catch (error) {
     console.error('Error fetching customer profile:', error);
@@ -996,30 +1275,295 @@ app.get('/profile', fetchUser, async (req, res) => {
   }
 });
 
+app.post('/profile/email-otp', fetchUser, async (req, res) => {
+  const email = normalizeEmail(req.body?.email);
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, message: 'Enter a valid email address' });
+  }
+
+  const smtpHost = process.env.SMTP_HOST;
+  const smtpUser = process.env.SMTP_USER;
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpFrom = process.env.SMTP_FROM || smtpUser;
+  const smtpPort = Number(process.env.SMTP_PORT || 587);
+  const smtpSecure = process.env.SMTP_SECURE === 'true';
+  if (!smtpHost || !smtpUser || !smtpPass || !smtpFrom ||
+      !Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
+    return res.status(503).json({
+      success: false,
+      message: 'Email delivery is not configured. Please contact the store administrator.',
+    });
+  }
+
+  try {
+    const user = await User.findById(req.user.id).select('email emailLastChangedAt');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    if (email === user.email) {
+      return res.status(400).json({ success: false, message: 'Enter a new email address' });
+    }
+    if (user.emailLastChangedAt &&
+        user.emailLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS > Date.now()) {
+      return res.status(429).json({
+        success: false,
+        message: `You can change your email again on ${new Date(
+          user.emailLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS,
+        ).toLocaleDateString()}.`,
+      });
+    }
+    if (await User.exists({ email })) {
+      return res.status(409).json({ success: false, message: 'That email address is already in use' });
+    }
+
+    const now = new Date();
+    const currentOtp = await ProfileEmailOtp.findOne({ userId: user._id });
+    if (currentOtp && currentOtp.lastSentAt.getTime() > now.getTime() - 60_000) {
+      return res.status(429).json({
+        success: false,
+        message: 'Please wait one minute before requesting another verification code.',
+      });
+    }
+
+    const otp = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+    const codeHash = hashProfileEmailOtp(user._id, email, otp);
+    await ProfileEmailOtp.findOneAndUpdate(
+      { userId: user._id },
+      {
+        userId: user._id,
+        email,
+        codeHash,
+        expiresAt: new Date(now.getTime() + 10 * 60_000),
+        lastSentAt: now,
+        attempts: 0,
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({
+        from: smtpFrom,
+        to: email,
+        subject: 'Your Matrix email change verification code',
+        text: `Your email change verification code is ${otp}. It expires in 10 minutes.`,
+        html: `<p>Your email change verification code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
+      });
+    } catch (error) {
+      await ProfileEmailOtp.deleteOne({ userId: user._id, codeHash });
+      console.error('Profile email verification delivery failed:', error.message);
+      return res.status(502).json({
+        success: false,
+        message: 'Could not send the verification email. Please try again later.',
+      });
+    }
+
+    return res.json({ success: true, message: 'A verification code was sent to your new email address.' });
+  } catch (error) {
+    console.error('Profile email verification request failed:', error);
+    return res.status(500).json({ success: false, message: 'Could not send a verification code.' });
+  }
+});
+
 app.put('/profile', fetchUser, async (req, res) => {
   try {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const usernameProvided = req.body?.username !== undefined;
+    const username = typeof req.body?.username === 'string'
+      ? req.body.username.trim().toLowerCase()
+      : '';
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    if (!name || name.length > 80 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return res.status(400).json({ success: false, message: 'Enter a valid name and email address' });
+    if (!name || name.length > 80 ||
+        (usernameProvided && !/^[a-z0-9._]{3,30}$/.test(username)) ||
+        email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter a valid name, username (3–30 letters, numbers, dots, or underscores), and email address',
+      });
     }
 
     const user = await User.findById(req.user.id);
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
-    if (await User.exists({ email, _id: { $ne: user._id } })) {
+    const nameChanged = name !== user.name;
+    const nextUsername = usernameProvided ? username : (user.username || '');
+    const usernameChanged = usernameProvided && nextUsername !== (user.username || '');
+    const emailChanged = email !== user.email;
+    const now = new Date();
+    const nameAvailableAt = user.nameLastChangedAt
+      ? new Date(user.nameLastChangedAt.getTime() + PROFILE_NAME_EDIT_INTERVAL_MS)
+      : null;
+    const usernameAvailableAt = user.usernameLastChangedAt
+      ? new Date(user.usernameLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS)
+      : null;
+    const emailAvailableAt = user.emailLastChangedAt
+      ? new Date(user.emailLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS)
+      : null;
+
+    if (nameChanged && nameAvailableAt && nameAvailableAt > now) {
+      return res.status(429).json({
+        success: false,
+        message: `You can change your name again on ${nameAvailableAt.toLocaleDateString()}.`,
+      });
+    }
+    if (usernameChanged && usernameAvailableAt && usernameAvailableAt > now) {
+      return res.status(429).json({
+        success: false,
+        message: `You can change your username again on ${usernameAvailableAt.toLocaleDateString()}.`,
+      });
+    }
+    if (emailChanged && emailAvailableAt && emailAvailableAt > now) {
+      return res.status(429).json({
+        success: false,
+        message: `You can change your email again on ${emailAvailableAt.toLocaleDateString()}.`,
+      });
+    }
+    if (usernameChanged && await User.exists({ username: nextUsername, _id: { $ne: user._id } })) {
+      return res.status(409).json({ success: false, message: 'That username is already taken. Choose another one.' });
+    }
+    if (emailChanged && await User.exists({ email, _id: { $ne: user._id } })) {
       return res.status(409).json({ success: false, message: 'That email address is already in use' });
     }
 
-    user.name = name;
-    user.email = email;
-    await user.save();
+    let emailVerification;
+    if (emailChanged) {
+      const otp = req.body?.otp;
+      if (typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Verify your new email address before saving the change.',
+        });
+      }
+
+      emailVerification = await ProfileEmailOtp.findOne({ userId: user._id, email });
+      if (!emailVerification || emailVerification.expiresAt <= now ||
+          emailVerification.attempts >= 5) {
+        if (emailVerification) {
+          await ProfileEmailOtp.deleteOne({ _id: emailVerification._id });
+        }
+        return res.status(400).json({
+          success: false,
+          message: 'The verification code is invalid or expired. Request a new code and try again.',
+        });
+      }
+
+      const expectedHash = Buffer.from(emailVerification.codeHash, 'hex');
+      const suppliedHash = Buffer.from(hashProfileEmailOtp(user._id, email, otp), 'hex');
+      if (expectedHash.length !== suppliedHash.length ||
+          !crypto.timingSafeEqual(expectedHash, suppliedHash)) {
+        if (emailVerification.attempts >= 4) {
+          await ProfileEmailOtp.deleteOne({ _id: emailVerification._id });
+        } else {
+          await ProfileEmailOtp.updateOne(
+            { _id: emailVerification._id },
+            { $inc: { attempts: 1 } },
+          );
+        }
+        return res.status(400).json({
+          success: false,
+          message: 'The verification code is invalid or expired. Request a new code and try again.',
+        });
+      }
+    }
+
+    const conditions = [{ _id: user._id }];
+    const updates = {};
+    if (nameChanged) {
+      conditions.push({ name: user.name });
+      conditions.push({
+        $or: [
+          { nameLastChangedAt: { $exists: false } },
+          { nameLastChangedAt: null },
+          { nameLastChangedAt: { $lte: new Date(now.getTime() - PROFILE_NAME_EDIT_INTERVAL_MS) } },
+        ],
+      });
+      updates.name = name;
+      updates.nameLastChangedAt = now;
+    }
+    if (usernameChanged) {
+      conditions.push(user.username
+        ? { username: user.username }
+        : { $or: [{ username: { $exists: false } }, { username: null }] });
+      conditions.push({
+        $or: [
+          { usernameLastChangedAt: { $exists: false } },
+          { usernameLastChangedAt: null },
+          { usernameLastChangedAt: { $lte: new Date(now.getTime() - PROFILE_EDIT_INTERVAL_MS) } },
+        ],
+      });
+      updates.username = nextUsername;
+      updates.usernameLastChangedAt = now;
+    }
+    if (emailChanged) {
+      conditions.push({ email: user.email });
+      conditions.push({
+        $or: [
+          { emailLastChangedAt: { $exists: false } },
+          { emailLastChangedAt: null },
+          { emailLastChangedAt: { $lte: new Date(now.getTime() - PROFILE_EDIT_INTERVAL_MS) } },
+        ],
+      });
+      updates.email = email;
+      updates.emailLastChangedAt = now;
+    }
+
+    const updatedUser = Object.keys(updates).length
+      ? await User.findOneAndUpdate(
+        { $and: conditions },
+        { $set: updates },
+        { new: true, runValidators: true },
+      )
+      : user;
+    if (!updatedUser) {
+      return res.status(429).json({
+        success: false,
+        message: 'Your profile was updated recently. Refresh the page and try again later.',
+      });
+    }
+    if (emailVerification) {
+      await ProfileEmailOtp.deleteOne({
+        _id: emailVerification._id,
+        codeHash: emailVerification.codeHash,
+      });
+    }
+
     res.json({
       success: true,
-      profile: { name: user.name, email: user.email, createdAt: user.date },
+      profile: {
+        name: updatedUser.name,
+        username: updatedUser.username || '',
+        email: updatedUser.email,
+        createdAt: updatedUser.date,
+        nameChangeAvailableAt: updatedUser.nameLastChangedAt
+          ? new Date(updatedUser.nameLastChangedAt.getTime() + PROFILE_NAME_EDIT_INTERVAL_MS)
+          : null,
+        usernameChangeAvailableAt: updatedUser.usernameLastChangedAt
+          ? new Date(updatedUser.usernameLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS)
+          : null,
+        emailChangeAvailableAt: updatedUser.emailLastChangedAt
+          ? new Date(updatedUser.emailLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS)
+          : null,
+        nameChangeAllowed: !updatedUser.nameLastChangedAt ||
+          updatedUser.nameLastChangedAt.getTime() + PROFILE_NAME_EDIT_INTERVAL_MS <= now.getTime(),
+        usernameChangeAllowed: !updatedUser.usernameLastChangedAt ||
+          updatedUser.usernameLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS <= now.getTime(),
+        emailChangeAllowed: !updatedUser.emailLastChangedAt ||
+          updatedUser.emailLastChangedAt.getTime() + PROFILE_EDIT_INTERVAL_MS <= now.getTime(),
+      },
     });
   } catch (error) {
+    if (error.code === 11000) {
+      if (error.keyPattern?.username || error.keyValue?.username) {
+        return res.status(409).json({ success: false, message: 'That username is already taken. Choose another one.' });
+      }
+      return res.status(409).json({ success: false, message: 'That email address is already in use' });
+    }
     console.error('Error updating customer profile:', error);
     res.status(500).json({ success: false, message: 'Could not update your profile' });
   }

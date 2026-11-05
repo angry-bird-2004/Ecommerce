@@ -97,6 +97,22 @@
   text-align: left;
 }
 
+.loginsinup-container .signup-resend {
+  width: auto;
+  margin: 12px 0 0;
+  padding: 0;
+  background: transparent;
+  color: #e83d4b;
+  font-size: 0.875rem;
+  box-shadow: none;
+}
+
+.loginsinup-container .signup-resend:hover {
+  transform: none;
+  box-shadow: none;
+  text-decoration: underline;
+}
+
 .loginsinup-container button:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
@@ -335,51 +351,121 @@
 
 .LoginSinup {
   box-sizing: border-box;
-  min-height: calc(100svh - 72px);
-  padding: clamp(24px, 5vw, 56px) var(--page-gutter);
+  min-height: 0;
+  padding: clamp(24px, 4vw, 44px) var(--page-gutter);
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--accent-color) 8%, transparent), transparent 62%),
+    var(--page-color);
 }
 
 .loginsinup-container {
   box-sizing: border-box;
-  width: min(100%, 440px);
-  max-width: 440px;
-  max-height: none;
-  padding: clamp(24px, 5vw, 40px);
-  border: 1px solid var(--border-color);
-  border-radius: var(--surface-radius);
+  width: min(100%, 420px);
+  max-width: 420px;
+  padding: clamp(22px, 4vw, 32px);
+  border: 1px solid color-mix(in srgb, var(--border-color) 75%, transparent);
+  border-radius: 20px;
+  background: var(--surface-color);
+  box-shadow: 0 18px 50px rgb(34 28 24 / 9%);
   text-align: left;
 }
 
 .loginsinup-container h1 {
-  margin-bottom: 24px;
+  margin: 0 0 18px;
   color: var(--text-color);
-  font-size: clamp(1.5rem, 3vw, 1.8rem);
+  font-size: clamp(1.45rem, 3vw, 1.7rem);
+  letter-spacing: -0.035em;
 }
 
 .loginsinup-fields {
-  gap: 14px;
+  gap: 11px;
   margin-top: 0;
 }
 
 .loginsinup-fields input {
   box-sizing: border-box;
   width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-color: var(--border-color);
+  border-radius: 11px;
+  background: var(--surface-color);
+  color: var(--text-color);
+  font-size: 0.92rem;
+}
+
+.loginsinup-fields input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.78;
+}
+
+.loginsinup-fields input:focus {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color) 12%, transparent);
+}
+
+.loginsinup-container .loginsinup-submit {
+  min-height: 46px;
+  margin-top: 16px;
+  border-radius: 11px;
+  box-shadow: 0 7px 16px color-mix(in srgb, var(--accent-color) 20%, transparent);
+}
+
+.loginsinup-container .signup-password-hint {
+  margin: 8px 0 0;
+  line-height: 1.4;
 }
 
 .loginsinup-login {
+  align-items: center;
   flex-wrap: wrap;
   gap: 4px;
-  margin-top: 18px;
+  margin: 15px 0 0;
+  line-height: 1.45;
+}
+
+.loginsinup-container .loginsinup-login button {
+  width: auto;
+  min-height: 0;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-color);
+  font-size: inherit;
+  line-height: inherit;
+  box-shadow: none;
+}
+
+.loginsinup-container .loginsinup-login button:hover {
+  transform: none;
+  box-shadow: none;
+  text-decoration: underline;
 }
 
 @media (max-width: 500px) {
   .LoginSinup {
-    min-height: calc(100svh - 62px);
-    padding: 28px var(--page-gutter);
+    padding: 22px var(--page-gutter);
   }
 
   .loginsinup-container {
-    max-width: 440px;
-    padding: 24px;
+    max-width: 420px;
+    padding: 22px 18px;
+    border-radius: 16px;
+  }
+
+  .loginsinup-fields {
+    gap: 10px;
+  }
+
+  .loginsinup-fields input {
+    min-height: 42px;
+    font-size: 0.9rem;
+  }
+
+  .loginsinup-container .loginsinup-submit {
+    min-height: 44px;
+    margin-top: 13px;
   }
 }
