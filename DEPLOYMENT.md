@@ -58,7 +58,10 @@ returned ID token in the API. Create an OAuth 2.0 Web application client in
 Google Cloud Console, add the storefront's production and local origins to its
 authorized JavaScript origins, and set its client ID in both projects above.
 Frontend environment values are embedded at build time, so redeploy the
-storefront after changing its client ID.
+storefront after changing its client ID. If `/api/auth/google` returns `401`,
+confirm that the deployed storefront's `REACT_APP_GOOGLE_CLIENT_ID` and the
+API's `GOOGLE_CLIENT_ID` are the same Web client ID, and redeploy both projects
+after changing either value.
 
 The admin uploads images one at a time (maximum 4 MB each) to stay within
 Vercel Function request-size limits. Images are stored in Vercel Blob instead

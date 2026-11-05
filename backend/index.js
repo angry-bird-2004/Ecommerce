@@ -1328,21 +1328,29 @@ app.post('/auth/google', async (req, res) => {
     return res.status(400).json({ success: false, error: 'A valid Google credential is required.' });
   }
 
-  let verifiedEmail = '';
-  let verifiedGoogleId = '';
+  let ticket;
   try {
     const googleClient = new OAuth2Client();
-    const ticket = await googleClient.verifyIdToken({
+    ticket = await googleClient.verifyIdToken({
       idToken: credential,
       audience: googleClientId,
     });
-    const profile = ticket.getPayload();
-    verifiedGoogleId = profile?.sub || '';
-    verifiedEmail = normalizeEmail(profile?.email);
-    if (!verifiedGoogleId || !verifiedEmail || profile.email_verified !== true) {
-      return res.status(401).json({ success: false, error: 'Google could not verify this account.' });
-    }
+  } catch (error) {
+    console.error('Google credential verification failed:', error.message);
+    return res.status(401).json({
+      success: false,
+      error: 'Google could not verify this credential. Confirm the storefront and API use the same Google OAuth client ID.',
+    });
+  }
 
+  const profile = ticket.getPayload();
+  const verifiedGoogleId = profile?.sub || '';
+  const verifiedEmail = normalizeEmail(profile?.email);
+  if (!verifiedGoogleId || !verifiedEmail || profile.email_verified !== true) {
+    return res.status(401).json({ success: false, error: 'Google could not verify this account.' });
+  }
+
+  try {
     let user = await User.findOne({ googleId: verifiedGoogleId });
     if (!user) {
       user = await User.findOne({ email: verifiedEmail });
@@ -1400,10 +1408,17 @@ app.post('/auth/google', async (req, res) => {
         }
       } catch (lookupError) {
         console.error('Google sign-in account lookup failed:', lookupError);
+        return res.status(500).json({
+          success: false,
+          error: 'Could not complete Google sign-in. Please try again.',
+        });
       }
     }
     console.error('Google sign-in error:', error);
-    return res.status(401).json({ success: false, error: 'Google sign-in failed. Please try again.' });
+    return res.status(500).json({
+      success: false,
+      error: 'Could not complete Google sign-in. Please try again.',
+    });
   }
 });
 
