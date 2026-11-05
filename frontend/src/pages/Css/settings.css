@@ -728,6 +728,40 @@
   border-radius: 10px;
 }
 
+.settings-profile-form input:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.settings-profile-hint {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.settings-email-verification {
+  display: grid;
+  gap: 10px;
+}
+
+.settings-email-verification > button {
+  justify-self: start;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--surface-color);
+  color: var(--text-color);
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.settings-email-verification > button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
 .settings-profile-actions button {
   margin: 0;
 }

@@ -86,7 +86,7 @@ const VerifyEmail = () => {
           Accept: 'application/json',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ email: signupData.email }),
+        body: JSON.stringify({ email: signupData.email, username: signupData.username }),
       });
       const data = await response.json();
       if (!response.ok || !data.success) {

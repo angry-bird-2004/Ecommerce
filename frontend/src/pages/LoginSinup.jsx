@@ -9,8 +9,15 @@ import { ShopContext } from '../context/ShopContext';
 const LoginSinup = () => {
   const [state, setState] = useState('Login');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formData, setFormData] = useState({ username: '', email: '', password: '' });
+  const [formData, setFormData] = useState({
+    name: '',
+    username: '',
+    email: '',
+    password: '',
+    confirmPassword: '',
+  });
   const navigate = useNavigate();
   const location = useLocation();
   const { syncCart } = useContext(ShopContext);
@@ -69,6 +76,9 @@ const LoginSinup = () => {
 
     try {
       const isSignup = state === 'Sign Up';
+      if (isSignup && formData.password !== formData.confirmPassword) {
+        throw new Error('Password and confirm password must match.');
+      }
       const endpoint = isSignup ? 'send-signup-otp' : 'login';
       const response = await fetch(apiUrl(`/${endpoint}`), {
         method: 'POST',
@@ -76,7 +86,9 @@ const LoginSinup = () => {
           Accept: 'application/json',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(isSignup ? { email: formData.email } : formData),
+        body: JSON.stringify(isSignup
+          ? { email: formData.email, username: formData.username }
+          : { email: formData.email, password: formData.password }),
       });
 
       const data = await response.json();
@@ -114,16 +126,31 @@ const LoginSinup = () => {
 
         <div className="loginsinup-fields">
           {isSignup && (
-            <input
-              name="username"
-              value={formData.username}
-              onChange={handleChange}
-              type="text"
-              placeholder="Your name"
-              autoComplete="name"
-              maxLength={80}
-              required
-            />
+            <>
+              <input
+                name="name"
+                value={formData.name}
+                onChange={handleChange}
+                type="text"
+                placeholder="Full name"
+                autoComplete="name"
+                maxLength={80}
+                required
+              />
+              <input
+                name="username"
+                value={formData.username}
+                onChange={handleChange}
+                type="text"
+                placeholder="Username (unique)"
+                autoComplete="username"
+                minLength={3}
+                maxLength={30}
+                pattern="[A-Za-z0-9._]{3,30}"
+                title="Use 3–30 letters, numbers, dots, or underscores."
+                required
+              />
+            </>
           )}
 
           <input
@@ -158,6 +185,29 @@ const LoginSinup = () => {
                 {showPassword ? 'Hide' : 'Show'}
               </button>
           </div>
+          {isSignup && (
+            <div className="password-field">
+              <input
+                name="confirmPassword"
+                value={formData.confirmPassword}
+                onChange={handleChange}
+                type={showConfirmPassword ? 'text' : 'password'}
+                placeholder="Confirm password"
+                autoComplete="new-password"
+                minLength={8}
+                required
+              />
+              <button
+                type="button"
+                className="toggle-password"
+                onClick={() => setShowConfirmPassword((shown) => !shown)}
+                aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                aria-pressed={showConfirmPassword}
+              >
+                {showConfirmPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
+          )}
         </div>
 
         {isSignup && (
@@ -177,7 +227,11 @@ const LoginSinup = () => {
             type="button"
             onClick={() => {
               setState(isSignup ? 'Login' : 'Sign Up');
-              setFormData((current) => ({ ...current, password: '' }));
+              setFormData((current) => ({
+                ...current,
+                password: '',
+                confirmPassword: '',
+              }));
             }}
           >
             {isSignup ? 'Log in' : 'Create an account'}
