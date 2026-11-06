@@ -20,16 +20,29 @@ const LoginSinup = () => {
     confirmPassword: location.state?.signupData?.confirmPassword || '',
   }));
   const navigate = useNavigate();
-  const { syncCart } = useContext(ShopContext);
+  const { clearCart, syncCart } = useContext(ShopContext);
+
+  const startNewAuthentication = () => {
+    const isSwitchingAccount = Boolean(localStorage.getItem('auth-token'));
+    if (isSwitchingAccount) {
+      localStorage.removeItem('auth-token');
+      clearCart();
+    }
+    return isSwitchingAccount;
+  };
 
   const handleChange = (event) => {
     setFormData((current) => ({ ...current, [event.target.name]: event.target.value }));
   };
 
-  const finishAuthentication = async (token, successMessage) => {
+  const finishAuthentication = async (token, successMessage, mergeGuestCart = true) => {
     localStorage.setItem('auth-token', token);
     try {
-      await syncCart(token);
+      if (mergeGuestCart) {
+        await syncCart(token);
+      } else {
+        await syncCart(token, {});
+      }
       toast.success(successMessage);
     } catch (error) {
       console.error('Cart sync error:', error);
@@ -46,6 +59,7 @@ const LoginSinup = () => {
     if (isSubmitting) {
       return;
     }
+    const isSwitchingAccount = startNewAuthentication();
     setIsSubmitting(true);
     try {
       const response = await fetch(apiUrl('/auth/google'), {
@@ -60,7 +74,11 @@ const LoginSinup = () => {
       if (!response.ok || !data.success) {
         throw new Error(data.error || 'Google sign-in failed. Please try again.');
       }
-      await finishAuthentication(data.token, data.isNewUser ? 'Your account is ready' : 'Welcome back');
+      await finishAuthentication(
+        data.token,
+        data.isNewUser ? 'Your account is ready' : 'Welcome back',
+        !isSwitchingAccount,
+      );
     } catch (error) {
       console.error('Google sign-in error:', error);
       toast.error(error.message || 'Google sign-in failed. Please try again.');
@@ -108,6 +126,7 @@ const LoginSinup = () => {
       if (isSignup && formData.password !== formData.confirmPassword) {
         throw new Error('Password and confirm password must match.');
       }
+      const isSwitchingAccount = startNewAuthentication();
       const endpoint = isSignup ? 'send-signup-otp' : 'login';
       const response = await fetch(apiUrl(`/${endpoint}`), {
         method: 'POST',
@@ -137,7 +156,7 @@ const LoginSinup = () => {
         return;
       }
 
-      await finishAuthentication(data.token, 'Welcome back');
+      await finishAuthentication(data.token, 'Welcome back', !isSwitchingAccount);
     } catch (error) {
       console.error(`${state} error:`, error);
       toast.error(error.message || 'Could not connect to the server');
