@@ -1352,6 +1352,13 @@ app.post('/auth/google', async (req, res) => {
 
   try {
     let user = await User.findOne({ googleId: verifiedGoogleId });
+    if (user && normalizeEmail(user.email) !== verifiedEmail) {
+      await User.updateOne(
+        { _id: user._id, googleId: verifiedGoogleId },
+        { $unset: { googleId: 1 } },
+      );
+      user = null;
+    }
     if (!user) {
       user = await User.findOne({ email: verifiedEmail });
       if (user?.googleId && user.googleId !== verifiedGoogleId) {
@@ -1389,6 +1396,13 @@ app.post('/auth/google', async (req, res) => {
     if (error.code === 11000) {
       try {
         let user = await User.findOne({ googleId: verifiedGoogleId });
+        if (user && normalizeEmail(user.email) !== verifiedEmail) {
+          await User.updateOne(
+            { _id: user._id, googleId: verifiedGoogleId },
+            { $unset: { googleId: 1 } },
+          );
+          user = null;
+        }
         if (!user && verifiedEmail) {
           user = await User.findOne({ email: verifiedEmail });
         }
@@ -1741,7 +1755,10 @@ app.put('/profile', fetchUser, async (req, res) => {
     const updatedUser = Object.keys(updates).length
       ? await User.findOneAndUpdate(
         { $and: conditions },
-        { $set: updates },
+        {
+          $set: updates,
+          ...(emailChanged ? { $unset: { googleId: 1 } } : {}),
+        },
         { new: true, runValidators: true },
       )
       : user;
