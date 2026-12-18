@@ -327,6 +327,11 @@
     flex-direction: column;
   }
 
+  .vendor-card {
+    width: 100%;
+    min-width: 0;
+  }
+
   .vendor-manager-header {
     gap: 12px;
   }
@@ -350,5 +355,13 @@
 
   .vendor-card-actions {
     justify-content: flex-end;
+  }
+
+  .vendor-card-title > div {
+    min-width: 0;
+  }
+
+  .vendor-card-title .vendor-card-id {
+    overflow-wrap: anywhere;
   }
 }

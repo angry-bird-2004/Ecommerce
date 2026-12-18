@@ -1067,13 +1067,13 @@
   }
 
   .status-filters {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding: 2px 2px 8px;
+    flex-wrap: wrap;
+    overflow: visible;
+    padding: 2px 0 0;
   }
 
   .filter-btn {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     min-height: 40px;
   }
 

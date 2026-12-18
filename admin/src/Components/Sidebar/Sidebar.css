@@ -89,3 +89,28 @@
         font-size: 0.85rem;
     }
 }
+
+@media (max-width: 600px) {
+    .sidebar {
+        position: static;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        overflow: visible;
+    }
+
+    .sidebar a {
+        min-width: 0;
+        flex: initial;
+    }
+
+    .Sidebar-item {
+        min-width: 0;
+        white-space: normal;
+    }
+
+    .Sidebar-item p {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        line-height: 1.25;
+    }
+}

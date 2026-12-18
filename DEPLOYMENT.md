@@ -45,6 +45,11 @@ Values from local `.env` files are not uploaded automatically.
 - `BLOB_READ_WRITE_TOKEN`: create a **public** Vercel Blob store for this project and use its generated token
 - `STRIPE_SECRET_KEY`: required only when card payments are enabled
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`: required for signup verification emails. Configure these with credentials from your SMTP email provider. Use port `587` with `SMTP_SECURE=false`, or port `465` with `SMTP_SECURE=true`.
+- `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_RECIPIENT_PHONE`, `WHATSAPP_ORDER_TEMPLATE_NAME`, and `WHATSAPP_GRAPH_API_VERSION`: required for owner WhatsApp order alerts. `WHATSAPP_ORDER_TEMPLATE_LANGUAGE` defaults to `en`.
+
+To enable order alerts, configure Meta's WhatsApp Business Cloud API for the store and add the owner recipient as an opted-in contact. Create and get approval for a utility message template named to match `WHATSAPP_ORDER_TEMPLATE_NAME`, with four body parameters in this order: order ID, customer name, total, and item summary. For example: `New order received. Order #{{1}}. Customer: {{2}}. Total: PKR {{3}}. Items: {{4}}.` Set `WHATSAPP_PHONE_NUMBER_ID` to the sending business phone-number ID from Meta, `WHATSAPP_RECIPIENT_PHONE` to the owner number in international format (`923094840711`), and `WHATSAPP_GRAPH_API_VERSION` to a currently supported version from Meta. Keep the access token only in the API project's environment variables; never add it to frontend configuration or commit it.
+
+The API sends the alert only after a COD order is committed or a card payment is confirmed, and only once for an order. WhatsApp API failures are logged without undoing a successful order; the API waits up to five seconds for each notification attempt.
 
 Signup sends a six-digit verification code to the supplied email address. Codes
 expire after 10 minutes, can be requested once per minute, and allow up to five

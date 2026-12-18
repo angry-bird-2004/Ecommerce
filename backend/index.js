@@ -36,6 +36,7 @@ const {
   parseCartKey,
 } = require('./catalog-utils');
 const { rewriteLegacyImageUrls } = require('./image-utils');
+const { sendNewOrderWhatsAppNotification } = require('./order-whatsapp-notification');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
@@ -1260,6 +1261,19 @@ const withOrderTransaction = async (callback) => {
     throw error;
   } finally {
     await session.endSession();
+  }
+};
+
+const notifyOwnerOfNewOrder = async (order) => {
+  try {
+    const result = await sendNewOrderWhatsAppNotification(order);
+    if (result.sent) {
+      console.log('WhatsApp new-order notification accepted by API:', order._id);
+      return;
+    }
+    console.error(`WhatsApp new-order notification was not sent for order ${order._id}: ${result.reason}`);
+  } catch (error) {
+    console.error(`WhatsApp new-order notification failed for order ${order._id}:`, error.message);
   }
 };
 
@@ -2575,6 +2589,7 @@ app.post("/placeorder", fetchUser, async (req, res) => {
     });
 
     console.log("Order placed successfully:", newOrder._id);
+    await notifyOwnerOfNewOrder(newOrder);
 
     res.json({
       success: true,
@@ -2932,6 +2947,9 @@ app.post("/confirm-payment", fetchUser, async (req, res) => {
     });
     orderPersisted = true;
 
+    if (!outcome.alreadyConfirmed) {
+      await notifyOwnerOfNewOrder(outcome.order);
+    }
     console.log(" Stripe payment confirmed and order created:", outcome.order._id);
 
     res.json({
@@ -3179,6 +3197,9 @@ app.post("/verify-payment", fetchUser, async (req, res) => {
     });
     orderPersisted = true;
 
+    if (!outcome.alreadyConfirmed) {
+      await notifyOwnerOfNewOrder(outcome.order);
+    }
     console.log(" Payment verified and order confirmed:", outcome.order._id);
     return res.json({
       success: true,
