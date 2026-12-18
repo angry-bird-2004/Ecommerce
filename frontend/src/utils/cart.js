@@ -30,6 +30,26 @@ export const parseCartKey = (key) => {
   return { productId, option };
 };
 
+export const getCartItemsWithDetails = (cart = {}, products = []) =>
+  Object.entries(normalizeCart(cart)).flatMap(([cartKey, quantity]) => {
+    const parsedKey = parseCartKey(cartKey);
+    if (!parsedKey) return [];
+
+    const product = products.find((entry) => entry.id === parsedKey.productId);
+    const price = Number(product?.new_price);
+
+    return [{
+      cartKey,
+      product,
+      productId: parsedKey.productId,
+      variant: parsedKey.option,
+      variantLabel: parsedKey.option === 'default' ? 'Standard' : parsedKey.option,
+      quantity,
+      total: Number.isFinite(price) ? price * quantity : 0,
+      unavailable: !product,
+    }];
+  });
+
 export const removeCartItem = (cart, cartKey) => {
   const normalized = normalizeCart(cart);
   delete normalized[cartKey];

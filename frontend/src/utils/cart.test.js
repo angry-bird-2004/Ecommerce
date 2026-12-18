@@ -1,6 +1,7 @@
 import {
   decreaseCartItem,
   calculateCartPricing,
+  getCartItemsWithDetails,
   getCartAmount,
   getCartItemCount,
   getProductDiscountPercent,
@@ -45,6 +46,34 @@ test('cart keys preserve flexible option labels', () => {
   expect(parseCartKey(key)).toEqual({ productId: 12, option: '128 GB_blue' });
   expect(parseCartKey('12_M')).toEqual({ productId: 12, option: 'M' });
   expect(parseCartKey('bad_key')).toBeNull();
+});
+
+test('keeps deleted products identifiable so stale cart entries can be removed', () => {
+  expect(getCartItemsWithDetails(
+    { '12_M': 2, '13_default': 1 },
+    [{ id: 12, name: 'Shirt', new_price: 1500 }]
+  )).toEqual([
+    {
+      cartKey: '12_M',
+      product: { id: 12, name: 'Shirt', new_price: 1500 },
+      productId: 12,
+      variant: 'M',
+      variantLabel: 'M',
+      quantity: 2,
+      total: 3000,
+      unavailable: false,
+    },
+    {
+      cartKey: '13_default',
+      product: undefined,
+      productId: 13,
+      variant: 'default',
+      variantLabel: 'Standard',
+      quantity: 1,
+      total: 0,
+      unavailable: true,
+    },
+  ]);
 });
 
 test('calculates product discounts, order discounts, shipping, and final cart total', () => {

@@ -76,6 +76,14 @@ shipping. Each prior bill total and product-price snapshot is kept in the
 order's adjustment history. Confirmed orders paid by card, and COD orders that
 have moved beyond the confirmed status, cannot be repriced.
 
+Order placement, inventory reservation, and the matching cart update use a
+MongoDB transaction; cancellation restores inventory in a transaction. Use
+MongoDB Atlas or another replica-set deployment; standalone MongoDB instances
+do not support these order workflows. For local MongoDB, enable a replica set
+in the MongoDB server configuration (for example, `replication.replSetName:
+rs0`), restart the server, then run `rs.initiate()` once in `mongosh`. Paid
+Stripe orders are automatically refunded when cancellation succeeds.
+
 Shipping charges and the order-wide discount are stored in MongoDB and managed
 from the admin **Shipping & Discounts** page. Product-level discounts are set
 by entering a regular price and a lower sale price, or by applying a discount

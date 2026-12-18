@@ -1,13 +1,11 @@
-import React, { useContext, useEffect } from "react";
+import React, { useEffect } from "react";
 import axios from "axios";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { apiUrl } from '../api';
-import { ShopContext } from '../context/ShopContext';
 
 const SuccessPage = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { clearCart } = useContext(ShopContext);
 
   useEffect(() => {
     const verifyPayment = async () => {
@@ -29,23 +27,28 @@ const SuccessPage = () => {
 
         if (response.data.success) {
           console.log("Payment verified:", response.data.order);
-          // Redirect to main shop page after short delay
-          clearCart();
           setTimeout(() => {
-            navigate("/");
+            window.location.assign("/");
           }, 2000);
         } else {
-          console.warn("Payment not completed:", response.data.message);
-          navigate("/cancel");
+          navigate('/checkout', {
+            replace: true,
+            state: { paymentError: response.data.message || 'Payment could not be verified' },
+          });
         }
       } catch (error) {
         console.error(" Error verifying payment:", error);
-        navigate("/cancel");
+        navigate('/checkout', {
+          replace: true,
+          state: {
+            paymentError: error.response?.data?.message || error.message || 'Payment verification failed',
+          },
+        });
       }
     };
 
     verifyPayment();
-  }, [clearCart, navigate, searchParams]);
+  }, [navigate, searchParams]);
 
   return (
     <div style={{ textAlign: "center", marginTop: "120px" }}>

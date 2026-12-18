@@ -470,16 +470,6 @@
   }
 }
 
-.test-card-note {
-  background: #fff3cd;
-  border: 1px solid #ffeaa7;
-  border-radius: 6px;
-  padding: 10px;
-  font-size: 14px;
-  color: #856404;
-  margin-top: 15px;
-}
-
 .orders-container {
   box-sizing: border-box;
   width: min(var(--content-width), calc(100% - var(--page-gutter) * 2));

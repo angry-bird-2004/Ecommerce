@@ -12,8 +12,16 @@ const { OAuth2Client } = require('google-auth-library');
 const multer = require('multer');
 const nodemailer = require('nodemailer');
 const cors = require('cors');
-const { decreaseCartItem, removeCartItem } = require('./cart-utils');
+const {
+  decreaseCartItem,
+  removeCartItem,
+  removePurchasedCartItems,
+} = require('./cart-utils');
 const { buildOrderSnapshot } = require('./order-utils');
+const {
+  reserveOrderInventory,
+  releaseOrderInventory,
+} = require('./order-inventory');
 const {
   DEFAULT_STORE_SETTINGS,
   calculateOrderPricing,
@@ -369,8 +377,10 @@ const StoreSettings = mongoose.model('StoreSettings', new mongoose.Schema({
   },
 }, { timestamps: true }));
 
-const getStoreSettings = async () => {
-  const savedSettings = await StoreSettings.findOne({ key: 'store' }).lean();
+const getStoreSettings = async (session) => {
+  let settingsQuery = StoreSettings.findOne({ key: 'store' });
+  if (session) settingsQuery = settingsQuery.session(session);
+  const savedSettings = await settingsQuery.lean();
   return {
     ...DEFAULT_STORE_SETTINGS,
     ...(savedSettings || {}),
@@ -1140,10 +1150,13 @@ const Order = mongoose.model("Order", {
   stripeSessionId: String,
   stripePaymentIntentId: String,
   cardInfo: {
-    cardHolder: String,
-    cardNumber: String,
-    expiryDate: String,
-    cvc: String
+    type: new mongoose.Schema({
+      cardHolder: String,
+      cardNumber: String,
+      expiryDate: String,
+      cvc: String,
+    }, { _id: false }),
+    select: false,
   },
   products: [
     {
@@ -1183,16 +1196,33 @@ const Order = mongoose.model("Order", {
     updatedAt: { type: Date, default: Date.now },
   }],
   status: { type: String, default: "Pending" },
+  inventoryAllocations: [{
+    productId: Number,
+    optionType: String,
+    option: String,
+    quantity: Number,
+  }],
+  inventoryStatus: {
+    type: String,
+    enum: ['not_reserved', 'reserved', 'released'],
+    default: 'not_reserved',
+  },
+  cancellationPending: { type: Boolean, default: false },
   date: { type: Date, default: Date.now },
 });
 
-const getOrderSnapshot = async (cartData) => {
+const getOrderSnapshot = async (cartData, session) => {
   const productIds = [...new Set(Object.keys(cartData || {})
     .map((key) => parseCartKey(key)?.productId)
     .filter((id) => id !== undefined))];
-  const products = await Product.find({ id: { $in: productIds } }).lean();
+  let productsQuery = Product.find({ id: { $in: productIds } });
+  if (session) productsQuery = productsQuery.session(session);
+  const products = await productsQuery.lean();
   const categorySlugs = [...new Set(products.map((product) => product.category).filter(Boolean))];
-  const categories = await Category.find({ slug: { $in: categorySlugs } }).select('slug purchaseMode').lean();
+  let categoriesQuery = Category.find({ slug: { $in: categorySlugs } })
+    .select('slug purchaseMode');
+  if (session) categoriesQuery = categoriesQuery.session(session);
+  const categories = await categoriesQuery.lean();
   const purchaseModes = new Map(categories.map((category) => [category.slug, category.purchaseMode]));
   products.forEach((product) => {
     product.purchaseMode = purchaseModes.get(product.category) || 'checkout';
@@ -1200,13 +1230,37 @@ const getOrderSnapshot = async (cartData) => {
   return buildOrderSnapshot(cartData, products);
 };
 
-const getPricedOrderSnapshot = async (cartData) => {
-  const snapshot = await getOrderSnapshot(cartData);
-  const settings = await getStoreSettings();
+const getPricedOrderSnapshot = async (cartData, session) => {
+  const snapshot = await getOrderSnapshot(cartData, session);
+  const settings = await getStoreSettings(session);
   return {
     products: snapshot.products,
     ...calculateOrderPricing(snapshot.products, settings),
   };
+};
+
+const orderError = (message, status) => Object.assign(new Error(message), { status });
+
+const withOrderTransaction = async (callback) => {
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      result = await callback(session);
+    });
+    return result;
+  } catch (error) {
+    if (error.code === 20 ||
+        /Transaction numbers are only allowed on a replica set member or mongos/i.test(error.message || '')) {
+      throw orderError(
+        'MongoDB transactions are required for checkout. Configure MongoDB as a replica set; standalone MongoDB is not supported.',
+        503
+      );
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
 };
 
 const normalizeEmail = (email) => typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -2303,27 +2357,14 @@ app.get("/myorders", fetchUser, async (req, res) => {
 // Order cancel
 app.put('/cancelorder/:id', fetchUser, async (req, res) => {
   try {
-    const order = await Order.findById(req.params.id);
-
-    if (!order) {
-      return res.status(404).json({ error: 'Order not found' });
-    }
-
-    if (order.userId.toString() !== req.user.id) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-
-    if (!['Pending', 'Confirmed'].includes(order.status)) {
-      return res.status(400).json({ error: 'Order cannot be cancelled now' });
-    }
-
-    order.status = 'Cancelled';
-    await order.save();
-
+    const order = await cancelOrderWithRefund(req.params.id, req.user.id);
     res.json({ success: true, message: 'Order cancelled successfully', order });
   } catch (error) {
     console.error(' Error cancelling order:', error);
-    res.status(500).json({ error: 'Server error' });
+    res.status(error.status || 500).json({
+      success: false,
+      message: error.status ? error.message : 'Order cancellation failed',
+    });
   }
 });
 
@@ -2482,16 +2523,7 @@ app.post('/clearcart', fetchUser, async (req, res) => {
 app.post("/placeorder", fetchUser, async (req, res) => {
   try {
     const userId = req.user.id;
-    const user = await User.findById(userId);
-
-    if (!user) {
-      return res.status(404).json({ success: false, message: "User not found" });
-    }
-
-    const pricing = await getPricedOrderSnapshot(user.cartData);
-    const { products: orderProducts, totalPrice } = pricing;
-
-    const { name, phone, address, city, paymentMethod, cardHolder, cardNumber, expiryDate, cvc } = req.body;
+    const { name, phone, address, city, paymentMethod } = req.body;
 
     if (!name?.trim() || !phone?.trim() || !address?.trim() || !city?.trim() || paymentMethod !== 'cod') {
       return res.status(400).json({
@@ -2500,26 +2532,47 @@ app.post("/placeorder", fetchUser, async (req, res) => {
       });
     }
 
-    const newOrder = new Order({
-      userId,
-      name: name.trim(),
-      phone: phone.trim(),
-      address: address.trim(),
-      city: city.trim(),
-      paymentMethod: 'cod',
-      products: orderProducts,
-      subtotal: pricing.subtotal,
-      productDiscount: pricing.productDiscount,
-      discountedSubtotal: pricing.discountedSubtotal,
-      orderDiscountPercent: pricing.orderDiscountPercent,
-      orderDiscountAmount: pricing.orderDiscountAmount,
-      shippingFee: pricing.shippingFee,
-      totalPrice,
-      status: "Confirmed",
-    });
+    const newOrder = await withOrderTransaction(async (session) => {
+      const user = await User.findById(userId).session(session);
+      if (!user) {
+        throw orderError('User not found', 404);
+      }
 
-    await newOrder.save();
-    await User.findByIdAndUpdate(userId, { cartData: {} });
+      const pricing = await getPricedOrderSnapshot(user.cartData, session);
+      const order = new Order({
+        userId,
+        name: name.trim(),
+        phone: phone.trim(),
+        address: address.trim(),
+        city: city.trim(),
+        paymentMethod: 'cod',
+        products: pricing.products,
+        subtotal: pricing.subtotal,
+        productDiscount: pricing.productDiscount,
+        discountedSubtotal: pricing.discountedSubtotal,
+        orderDiscountPercent: pricing.orderDiscountPercent,
+        orderDiscountAmount: pricing.orderDiscountAmount,
+        shippingFee: pricing.shippingFee,
+        totalPrice: pricing.totalPrice,
+        status: "Confirmed",
+      });
+
+      const allocations = await reserveOrderInventory(pricing.products, Product, session);
+      order.inventoryAllocations = allocations;
+      order.inventoryStatus = allocations.length ? 'reserved' : 'not_reserved';
+      await order.save({ session });
+
+      const cartUpdate = await User.updateOne(
+        { _id: userId },
+        { $set: { cartData: removePurchasedCartItems(user.cartData, pricing.products) } },
+        { session }
+      );
+      if (cartUpdate.matchedCount !== 1) {
+        throw orderError('Could not update the cart after placing the order', 409);
+      }
+
+      return order;
+    });
 
     console.log("Order placed successfully:", newOrder._id);
 
@@ -2543,6 +2596,156 @@ const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
   : null;
 
+const getOrderPaymentIntentId = async (order) => {
+  if (order.stripePaymentIntentId) return order.stripePaymentIntentId;
+  if (!order.stripeSessionId || !stripe) return null;
+
+  const session = await stripe.checkout.sessions.retrieve(order.stripeSessionId);
+  return typeof session.payment_intent === 'string'
+    ? session.payment_intent
+    : session.payment_intent?.id || null;
+};
+
+const refundStripePaymentIntent = async (paymentIntentId, idempotencyKey) => {
+  if (!stripe) {
+    throw orderError('Stripe is not configured to refund this payment', 503);
+  }
+
+  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {
+    expand: ['latest_charge'],
+  });
+  if (paymentIntent.status !== 'succeeded') {
+    throw orderError('The Stripe payment is not in a refundable state', 409);
+  }
+
+  const charge = typeof paymentIntent.latest_charge === 'object'
+    ? paymentIntent.latest_charge
+    : null;
+  const alreadyRefunded = Number(charge?.amount_refunded) || 0;
+  const amountReceived = Number(paymentIntent.amount_received);
+  if (!Number.isFinite(amountReceived)) {
+    throw orderError('Stripe did not provide a refundable payment amount', 409);
+  }
+  const refundableAmount = amountReceived - alreadyRefunded;
+  if (refundableAmount <= 0) return;
+
+  await stripe.refunds.create(
+    { payment_intent: paymentIntentId, amount: refundableAmount },
+    { idempotencyKey }
+  );
+};
+
+const refundOrderPayment = async (order) => {
+  if (!stripe) {
+    throw orderError('Stripe is not configured to refund this payment', 503);
+  }
+  const paymentIntentId = await getOrderPaymentIntentId(order);
+  if (!paymentIntentId) {
+    throw orderError('The Stripe payment reference is missing; contact support before cancelling this order', 409);
+  }
+  await refundStripePaymentIntent(paymentIntentId, `cancel-order-${order._id}`);
+};
+
+const refundFailedOrderPayment = async ({ paymentIntentId, userId, orderId }) => {
+  const query = orderId ? { _id: orderId, userId } : { stripePaymentIntentId: paymentIntentId, userId };
+  let order = await Order.findOne(query);
+  if (order?.stripePaymentIntentId && order.stripePaymentIntentId !== paymentIntentId) {
+    throw orderError('Payment reference does not match the saved order', 409);
+  }
+
+  if (order?.status === 'Confirmed') {
+    return { order, alreadyConfirmed: true };
+  }
+
+  if (order?.status === 'Payment Pending') {
+    order = await Order.findOneAndUpdate(
+      { ...query, status: 'Payment Pending' },
+      { $set: { status: 'Refund Pending', cancellationPending: true } },
+      { new: true }
+    ) || await Order.findOne(query);
+  }
+
+  if (order && !['Refund Pending', 'Cancelled'].includes(order.status)) {
+    if (order.status === 'Confirmed') return { order, alreadyConfirmed: true };
+    throw orderError('The order changed while its payment refund was being prepared', 409);
+  }
+
+  await refundStripePaymentIntent(paymentIntentId, `failed-order-${paymentIntentId}`);
+  if (order?.status === 'Refund Pending') {
+    await Order.updateOne(
+      { _id: order._id, status: 'Refund Pending' },
+      { $set: { status: 'Cancelled', cancellationPending: false } }
+    );
+  }
+
+  return { order, alreadyConfirmed: false };
+};
+
+const cancelOrderWithRefund = async (orderId, userId) => {
+  if (!mongoose.isValidObjectId(orderId)) {
+    throw orderError('A valid order ID is required', 400);
+  }
+
+  const query = { _id: orderId };
+  if (userId) query.userId = userId;
+  let order = await Order.findOne(query);
+  if (!order) {
+    throw orderError('Order not found', 404);
+  }
+  if (order.status === 'Cancelled') return order;
+  if (!['Pending', 'Confirmed'].includes(order.status)) {
+    throw orderError('Order cannot be cancelled now', 409);
+  }
+
+  if (!order.cancellationPending) {
+    const claimFilter = {
+      ...query,
+      status: order.status,
+      cancellationPending: { $ne: true },
+    };
+    const claimedOrder = await Order.findOneAndUpdate(
+      claimFilter,
+      { $set: { cancellationPending: true } },
+      { new: true }
+    );
+    if (claimedOrder) {
+      order = claimedOrder;
+    } else {
+      order = await Order.findOne(query);
+      if (!order) throw orderError('Order not found', 404);
+      if (order.status === 'Cancelled') return order;
+      if (!order.cancellationPending || !['Pending', 'Confirmed'].includes(order.status)) {
+        throw orderError('Order status changed while cancellation was being requested', 409);
+      }
+    }
+  }
+
+  if (['card', 'Stripe'].includes(order.paymentMethod)) {
+    await refundOrderPayment(order);
+  }
+
+  return withOrderTransaction(async (session) => {
+    const currentOrder = await Order.findById(order._id).session(session);
+    if (!currentOrder) {
+      throw orderError('Order not found', 404);
+    }
+    if (currentOrder.status === 'Cancelled') return currentOrder;
+    if (!currentOrder.cancellationPending ||
+        !['Pending', 'Confirmed'].includes(currentOrder.status)) {
+      throw orderError('Order status changed while cancellation was being processed', 409);
+    }
+
+    await releaseOrderInventory(currentOrder.inventoryAllocations, Product, session);
+    currentOrder.status = 'Cancelled';
+    currentOrder.inventoryStatus = currentOrder.inventoryStatus === 'reserved'
+      ? 'released'
+      : currentOrder.inventoryStatus;
+    currentOrder.cancellationPending = false;
+    await currentOrder.save({ session });
+    return currentOrder;
+  });
+};
+
 // Create Payment Intent for on-page payment
 app.post("/create-payment-intent", fetchUser, async (req, res) => {
   try {
@@ -2559,8 +2762,8 @@ app.post("/create-payment-intent", fetchUser, async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    const { totalPrice } = await getPricedOrderSnapshot(user.cartData);
-    const amountInMinorUnits = Math.round(totalPrice * 100);
+    const pricing = await getPricedOrderSnapshot(user.cartData);
+    const amountInMinorUnits = Math.round(pricing.totalPrice * 100);
     if (amountInMinorUnits < 50) {
       return res.status(400).json({ success: false, message: "Order total is below the card-payment minimum" });
     }
@@ -2570,18 +2773,55 @@ app.post("/create-payment-intent", fetchUser, async (req, res) => {
       return res.status(400).json({ success: false, message: "Valid customer details are required" });
     }
 
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount: amountInMinorUnits,
-      currency: 'pkr',
-      automatic_payment_methods: {
-        enabled: true,
-      },
-      metadata: {
-        userId: userId,
-        customerName: name.trim(),
-        customerPhone: phone.trim(),
-      },
+    const pendingOrder = new Order({
+      userId,
+      name: name.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
+      city: city.trim(),
+      paymentMethod: 'card',
+      products: pricing.products,
+      subtotal: pricing.subtotal,
+      productDiscount: pricing.productDiscount,
+      discountedSubtotal: pricing.discountedSubtotal,
+      orderDiscountPercent: pricing.orderDiscountPercent,
+      orderDiscountAmount: pricing.orderDiscountAmount,
+      shippingFee: pricing.shippingFee,
+      totalPrice: pricing.totalPrice,
+      status: 'Payment Pending',
     });
+    await pendingOrder.save();
+
+    let paymentIntent;
+    try {
+      paymentIntent = await stripe.paymentIntents.create({
+        amount: amountInMinorUnits,
+        currency: 'pkr',
+        automatic_payment_methods: {
+          enabled: true,
+        },
+        metadata: {
+          userId,
+          orderId: pendingOrder._id.toString(),
+          customerName: name.trim(),
+          customerPhone: phone.trim(),
+        },
+      });
+
+      pendingOrder.stripePaymentIntentId = paymentIntent.id;
+      await pendingOrder.save();
+    } catch (error) {
+      if (paymentIntent) {
+        try {
+          await stripe.paymentIntents.cancel(paymentIntent.id);
+        } catch (cancelError) {
+          console.error('Could not cancel an unlinked payment intent:', cancelError);
+        }
+      }
+      pendingOrder.status = 'Cancelled';
+      await pendingOrder.save();
+      throw error;
+    }
 
     console.log("💰 Payment intent created:", paymentIntent.id);
 
@@ -2603,6 +2843,10 @@ app.post("/create-payment-intent", fetchUser, async (req, res) => {
 
 // Confirm Payment and Create Order
 app.post("/confirm-payment", fetchUser, async (req, res) => {
+  let succeededPaymentIntentId;
+  let paymentOrderId;
+  let orderPersisted = false;
+
   try {
     if (!stripe) {
       return res.status(503).json({
@@ -2611,14 +2855,14 @@ app.post("/confirm-payment", fetchUser, async (req, res) => {
       });
     }
 
-    const { paymentIntentId, orderData } = req.body;
+    const { paymentIntentId } = req.body;
     const userId = req.user.id;
     if (typeof paymentIntentId !== 'string' || !paymentIntentId) {
       return res.status(400).json({ success: false, message: 'A valid payment reference is required' });
     }
 
     const existingOrder = await Order.findOne({ stripePaymentIntentId: paymentIntentId, userId });
-    if (existingOrder) {
+    if (existingOrder?.status === 'Confirmed') {
       return res.json({
         success: true,
         message: 'Payment was already confirmed',
@@ -2640,68 +2884,96 @@ app.post("/confirm-payment", fetchUser, async (req, res) => {
       return res.status(403).json({ success: false, message: 'Payment does not belong to this account' });
     }
 
-    const user = await User.findById(userId);
-    if (!user) {
-      return res.status(404).json({ success: false, message: "User not found" });
+    succeededPaymentIntentId = paymentIntentId;
+    paymentOrderId = paymentIntent.metadata.orderId;
+    if (!mongoose.isValidObjectId(paymentIntent.metadata.orderId)) {
+      throw orderError('Payment is not linked to a valid order', 409);
     }
 
-    const pricing = await getPricedOrderSnapshot(user.cartData);
-    const { products: orderProducts, totalPrice } = pricing;
-    const expectedAmount = Math.round(totalPrice * 100);
-    if (paymentIntent.amount_received !== expectedAmount || paymentIntent.currency !== 'pkr') {
-      return res.status(409).json({
-        success: false,
-        message: 'Paid amount does not match the current order total',
-      });
-    }
+    const outcome = await withOrderTransaction(async (session) => {
+      const order = await Order.findOne({
+        _id: paymentIntent.metadata.orderId,
+        stripePaymentIntentId: paymentIntentId,
+        userId,
+      }).session(session);
+      if (!order) {
+        throw orderError('The paid payment intent is not linked to an order', 404);
+      }
+      if (order.status === 'Confirmed') return { order, alreadyConfirmed: true };
+      if (order.status !== 'Payment Pending') {
+        throw orderError('This payment order can no longer be confirmed', 409);
+      }
+      if (paymentIntent.amount_received !== Math.round(order.totalPrice * 100) ||
+          paymentIntent.currency !== 'pkr') {
+        throw orderError('Paid amount does not match the saved order total', 409);
+      }
 
-    const { name, phone, address, city } = orderData || {};
-    if (!name?.trim() || !phone?.trim() || !address?.trim() || !city?.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: "All required fields must be filled"
-      });
-    }
+      const user = await User.findById(userId).session(session);
+      if (!user) {
+        throw orderError('User not found', 404);
+      }
 
-    // Create order
-    const newOrder = new Order({
-      userId,
-      name: name.trim(),
-      phone: phone.trim(),
-      address: address.trim(),
-      city: city.trim(),
-      paymentMethod: "card",
-      stripePaymentIntentId: paymentIntentId,
-      products: orderProducts,
-      subtotal: pricing.subtotal,
-      productDiscount: pricing.productDiscount,
-      discountedSubtotal: pricing.discountedSubtotal,
-      orderDiscountPercent: pricing.orderDiscountPercent,
-      orderDiscountAmount: pricing.orderDiscountAmount,
-      shippingFee: pricing.shippingFee,
-      totalPrice,
-      status: "Confirmed",
+      const allocations = await reserveOrderInventory(order.products, Product, session);
+      order.inventoryAllocations = allocations;
+      order.inventoryStatus = allocations.length ? 'reserved' : 'not_reserved';
+      order.status = 'Confirmed';
+
+      const cartUpdate = await User.updateOne(
+        { _id: userId },
+        { $set: { cartData: removePurchasedCartItems(user.cartData, order.products) } },
+        { session }
+      );
+      if (cartUpdate.matchedCount !== 1) {
+        throw orderError('Could not update the cart after confirming payment', 409);
+      }
+      await order.save({ session });
+
+      return { order, alreadyConfirmed: false };
     });
+    orderPersisted = true;
 
-    await newOrder.save();
-
-    // Clear user's cart
-    await User.findByIdAndUpdate(userId, { cartData: {} });
-
-    console.log(" Stripe payment confirmed and order created:", newOrder._id);
+    console.log(" Stripe payment confirmed and order created:", outcome.order._id);
 
     res.json({
       success: true,
-      message: "Payment successful! Order placed.",
-      orderId: newOrder._id,
-      order: newOrder
+      message: outcome.alreadyConfirmed
+        ? 'Payment was already confirmed'
+        : 'Payment successful! Order placed.',
+      orderId: outcome.order._id,
+      order: outcome.order,
     });
 
   } catch (error) {
     console.error(" Payment confirmation error:", error);
+    if (succeededPaymentIntentId && !orderPersisted) {
+      try {
+        const refundOutcome = await refundFailedOrderPayment({
+          paymentIntentId: succeededPaymentIntentId,
+          userId: req.user.id,
+          orderId: mongoose.isValidObjectId(paymentOrderId) ? paymentOrderId : undefined,
+        });
+        if (refundOutcome.alreadyConfirmed) {
+          return res.json({
+            success: true,
+            message: 'Payment was already confirmed',
+            orderId: refundOutcome.order._id,
+            order: refundOutcome.order,
+          });
+        }
+      } catch (refundError) {
+        console.error('Payment refund failed after order creation error:', refundError);
+        return res.status(502).json({
+          success: false,
+          message: 'Payment succeeded but the order could not be completed or refunded automatically. Contact support with your payment reference.',
+          paymentIntentId: succeededPaymentIntentId,
+        });
+      }
+    }
     res.status(error.status || 500).json({
       success: false,
-      message: error.status ? error.message : "Failed to confirm payment",
+      message: succeededPaymentIntentId && !orderPersisted
+        ? `Order could not be completed; the payment was refunded. ${error.status ? error.message : ''}`.trim()
+        : error.status ? error.message : "Failed to confirm payment",
     });
   }
 });
@@ -2821,6 +3093,11 @@ app.post("/create-checkout-session", fetchUser, async (req, res) => {
 
 // Verify Payment and Update Order (for redirect flow)
 app.post("/verify-payment", fetchUser, async (req, res) => {
+  let succeededPaymentIntentId;
+  let sessionId;
+  let paymentOrderId;
+  let orderPersisted = false;
+
   try {
     if (!stripe) {
       return res.status(503).json({
@@ -2829,46 +3106,118 @@ app.post("/verify-payment", fetchUser, async (req, res) => {
       });
     }
 
-    const { sessionId } = req.body;
+    sessionId = req.body.sessionId;
     const userId = req.user.id;
+    if (typeof sessionId !== 'string' || !sessionId) {
+      return res.status(400).json({ success: false, message: 'A valid Stripe session is required' });
+    }
 
-    // Retrieve session from Stripe
     const session = await stripe.checkout.sessions.retrieve(sessionId);
-
-    if (session.payment_status === "paid") {
-      // Find temporary order
-      const order = await Order.findOne({ stripeSessionId: sessionId, userId: userId });
-
-      if (!order) {
-        return res.status(404).json({ success: false, message: "Order not found" });
-      }
-
-      // Update order status
-      order.status = "Confirmed";
-      await order.save();
-
-      // Clear user's cart (ensure consistency)
-      const user = await User.findById(userId);
-      if (user) {
-        user.cartData = {}; // empty the cart
-        await user.save();
-        console.log(" Cart cleared for user:", userId);
-      } else {
-        console.warn(" User not found when clearing cart:", userId);
-      }
-
-      console.log(" Payment verified and order confirmed:", order._id);
-      return res.json({
-        success: true,
-        message: "Payment verified successfully. Cart cleared.",
-        order,
-      });
-    } else {
+    if (session.payment_status !== 'paid') {
       return res.status(400).json({ success: false, message: "Payment not completed" });
     }
+
+    if (session.metadata?.userId !== userId) {
+      return res.status(403).json({ success: false, message: 'Payment does not belong to this account' });
+    }
+
+    paymentOrderId = session.metadata.orderId;
+    succeededPaymentIntentId = typeof session.payment_intent === 'string'
+      ? session.payment_intent
+      : session.payment_intent?.id;
+    if (!succeededPaymentIntentId || !mongoose.isValidObjectId(paymentOrderId)) {
+      throw orderError('The paid Stripe session has no payment reference', 409);
+    }
+    const paidPaymentIntent = await stripe.paymentIntents.retrieve(succeededPaymentIntentId);
+    if (paidPaymentIntent.status !== 'succeeded' ||
+        paidPaymentIntent.currency !== 'pkr' ||
+        paidPaymentIntent.amount_received !== session.amount_total) {
+      throw orderError('Stripe payment details do not match the completed checkout session', 409);
+    }
+
+    const outcome = await withOrderTransaction(async (transactionSession) => {
+      const order = await Order.findOne({
+        stripeSessionId: sessionId,
+        userId,
+      }).session(transactionSession);
+      if (!order) {
+        throw orderError('Order not found', 404);
+      }
+      if (session.metadata?.orderId !== order._id.toString()) {
+        throw orderError('Stripe session does not match the order', 403);
+      }
+      if (order.status === 'Confirmed') return { order, alreadyConfirmed: true };
+      if (order.status !== 'Payment Pending') {
+        throw orderError('This payment order can no longer be confirmed', 409);
+      }
+      if (paidPaymentIntent.amount_received !== Math.round(order.totalPrice * 100)) {
+        throw orderError('Paid amount does not match the saved order total', 409);
+      }
+
+      const user = await User.findById(userId).session(transactionSession);
+      if (!user) {
+        throw orderError('User not found', 404);
+      }
+
+      const allocations = await reserveOrderInventory(order.products, Product, transactionSession);
+      order.inventoryAllocations = allocations;
+      order.inventoryStatus = allocations.length ? 'reserved' : 'not_reserved';
+      order.stripePaymentIntentId = succeededPaymentIntentId;
+      order.status = 'Confirmed';
+      await order.save({ session: transactionSession });
+
+      const cartUpdate = await User.updateOne(
+        { _id: userId },
+        { $set: { cartData: removePurchasedCartItems(user.cartData, order.products) } },
+        { session: transactionSession }
+      );
+      if (cartUpdate.matchedCount !== 1) {
+        throw orderError('Could not update the cart after confirming payment', 409);
+      }
+
+      return { order, alreadyConfirmed: false };
+    });
+    orderPersisted = true;
+
+    console.log(" Payment verified and order confirmed:", outcome.order._id);
+    return res.json({
+      success: true,
+      message: outcome.alreadyConfirmed
+        ? 'Payment was already confirmed'
+        : 'Payment verified successfully. Purchased items were removed from your cart.',
+      order: outcome.order,
+    });
   } catch (error) {
     console.error(" Payment verification error:", error);
-    return res.status(500).json({ success: false, message: "Payment verification failed" });
+    if (succeededPaymentIntentId && !orderPersisted) {
+      try {
+        const refundOutcome = await refundFailedOrderPayment({
+          paymentIntentId: succeededPaymentIntentId,
+          userId: req.user.id,
+          orderId: mongoose.isValidObjectId(paymentOrderId) ? paymentOrderId : undefined,
+        });
+        if (refundOutcome.alreadyConfirmed) {
+          return res.json({
+            success: true,
+            message: 'Payment was already confirmed',
+            order: refundOutcome.order,
+          });
+        }
+      } catch (refundError) {
+        console.error('Checkout-session refund failed after order creation error:', refundError);
+        return res.status(502).json({
+          success: false,
+          message: 'Payment succeeded but the order could not be completed or refunded automatically. Contact support with your payment reference.',
+          paymentIntentId: succeededPaymentIntentId,
+        });
+      }
+    }
+    return res.status(error.status || 500).json({
+      success: false,
+      message: succeededPaymentIntentId && !orderPersisted
+        ? `Order could not be completed; the payment was refunded. ${error.status ? error.message : ''}`.trim()
+        : error.status ? error.message : 'Payment verification failed',
+    });
   }
 });
 
@@ -2914,12 +3263,20 @@ app.put("/admin/update-order-status/:orderId", fetchAdmin, async (req, res) => {
 
     console.log(`🔄 Updating order ${orderId} to status: ${status}`);
 
-    // Validate status
     const validStatuses = ["Pending", "Confirmed", "Processing", "Shipped", "Delivered", "Cancelled"];
     if (!validStatuses.includes(status)) {
       return res.status(400).json({
         success: false,
         message: "Invalid status"
+      });
+    }
+
+    if (status === 'Cancelled') {
+      const order = await cancelOrderWithRefund(orderId);
+      return res.json({
+        success: true,
+        message: 'Order cancelled successfully',
+        order,
       });
     }
 
@@ -2931,16 +3288,39 @@ app.put("/admin/update-order-status/:orderId", fetchAdmin, async (req, res) => {
       });
     }
 
-    // Update order status
-    order.status = status;
-    await order.save();
+    const statusTransitions = {
+      Pending: ['Confirmed', 'Processing', 'Cancelled'],
+      Confirmed: ['Processing', 'Shipped', 'Cancelled'],
+      Processing: ['Shipped', 'Delivered'],
+      Shipped: ['Delivered'],
+      Delivered: [],
+      Cancelled: [],
+    };
+    if (!statusTransitions[order.status]?.includes(status)) {
+      return res.status(409).json({
+        success: false,
+        message: `Order cannot move from ${order.status} to ${status}`,
+      });
+    }
+
+    const updatedOrder = await Order.findOneAndUpdate(
+      { _id: orderId, status: order.status, cancellationPending: { $ne: true } },
+      { $set: { status } },
+      { new: true }
+    );
+    if (!updatedOrder) {
+      return res.status(409).json({
+        success: false,
+        message: 'Order status changed while this update was being applied',
+      });
+    }
 
     console.log(` Order ${orderId} status updated to: ${status}`);
 
     res.json({
       success: true,
       message: `Order status updated to ${status}`,
-      order: order
+      order: updatedOrder,
     });
 
   } catch (error) {
@@ -2978,7 +3358,7 @@ app.put("/admin/order/:orderId/pricing", fetchAdmin, async (req, res) => {
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
-    if (order.paymentMethod !== 'cod' || order.status !== 'Confirmed') {
+    if (order.paymentMethod !== 'cod' || order.status !== 'Confirmed' || order.cancellationPending) {
       return res.status(409).json({
         success: false,
         message: 'Only confirmed cash-on-delivery orders can have their bill adjusted',

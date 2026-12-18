@@ -4,7 +4,7 @@ import './CartItems.css';
 import { ShopContext } from '../../context/ShopContext';
 import { useNavigate } from "react-router-dom";
 import { toast } from 'react-toastify';
-import { parseCartKey } from '../../utils/cart';
+import { getCartItemsWithDetails } from '../../utils/cart';
 
 const CartItems = () => {
   const {
@@ -24,32 +24,8 @@ const CartItems = () => {
   const navigate = useNavigate();
   const [updatingCartKey, setUpdatingCartKey] = React.useState('');
 
-  // Get cart items with size information
-  const getCartItemsWithDetails = () => {
-    const items = [];
-    
-    for (const [cartKey, quantity] of Object.entries(cartItems)) {
-      if (quantity > 0) {
-        const parsedKey = parseCartKey(cartKey);
-        const product = parsedKey && all_product.find((entry) => entry.id === parsedKey.productId);
-        
-        if (product) {
-          items.push({
-            cartKey,
-            product,
-            variant: parsedKey.option,
-            variantLabel: parsedKey.option === 'default' ? 'Standard' : parsedKey.option,
-            quantity,
-            total: product.new_price * quantity
-          });
-        }
-      }
-    }
-    
-    return items;
-  };
-
-  const cartItemsWithDetails = getCartItemsWithDetails();
+  const cartItemsWithDetails = getCartItemsWithDetails(cartItems, all_product);
+  const hasUnavailableItems = cartItemsWithDetails.some((item) => item.unavailable);
   const pricing = getCartPricing();
 
   return (
@@ -87,80 +63,110 @@ const CartItems = () => {
           </button>
         </div>
       ) : (
-        cartItemsWithDetails.map((item) => (
-          <div key={item.cartKey}>
-            <div className="cartitem-format">
-              <img loading="lazy" decoding="async" src={item.product.image} alt={item.product.name} className='carticon-product-icon' />
-              <p>{item.product.name}</p>
-              <p className="cart-item-size-display">{item.variantLabel}</p>
-              <p>
-                PKR {item.product.new_price}
-                {Number(item.product.old_price) > Number(item.product.new_price) && (
-                  <span className="cart-item-old-price">PKR {item.product.old_price}</span>
-                )}
-              </p>
-              <div className="cart-quantity-control" role="group" aria-label={`Quantity for ${item.product.name}`}>
-                <button
-                  type="button"
-                  aria-label={`Decrease ${item.product.name} quantity`}
-                  disabled={Boolean(updatingCartKey)}
-                  onClick={async () => {
-                    setUpdatingCartKey(item.cartKey);
-                    try {
-                      await removeFromToCart(item.product.id, item.variant);
-                    } catch (error) {
-                      toast.error(error.message || 'Could not update your cart');
-                    } finally {
-                      setUpdatingCartKey('');
-                    }
-                  }}
-                >
-                  −
-                </button>
-                <span className="cartitems-quantity" aria-live="polite">{item.quantity}</span>
-                <button
-                  type="button"
-                  aria-label={`Increase ${item.product.name} quantity`}
-                  disabled={Boolean(updatingCartKey)}
-                  onClick={async () => {
-                    setUpdatingCartKey(item.cartKey);
-                    try {
-                      await addToCart(item.product.id, item.variant);
-                    } catch (error) {
-                      toast.error(error.message || 'Could not update your cart');
-                    } finally {
-                      setUpdatingCartKey('');
-                    }
-                  }}
-                >
-                  +
-                </button>
+        <>
+          {hasUnavailableItems && (
+            <p className="cart-unavailable-notice" role="status">
+              Remove unavailable items before continuing to checkout.
+            </p>
+          )}
+          {cartItemsWithDetails.map((item) => {
+            const itemName = item.product?.name || 'Unavailable product';
+            const unavailableLabel = productsError
+              ? 'Product details unavailable'
+              : 'No longer available';
+
+            return (
+              <div key={item.cartKey}>
+                <div className={`cartitem-format${item.unavailable ? ' cartitem-format-unavailable' : ''}`}>
+                  {item.product ? (
+                    <img
+                      loading="lazy"
+                      decoding="async"
+                      src={item.product.image}
+                      alt={item.product.name}
+                      className="carticon-product-icon"
+                    />
+                  ) : (
+                    <div className="carticon-product-icon cart-unavailable-placeholder" aria-hidden="true">
+                      —
+                    </div>
+                  )}
+                  <p>{item.product?.name || unavailableLabel}</p>
+                  <p className="cart-item-size-display">{item.variantLabel}</p>
+                  <p>
+                    {item.product ? `PKR ${item.product.new_price}` : '—'}
+                    {item.product && Number(item.product.old_price) > Number(item.product.new_price) && (
+                      <span className="cart-item-old-price">PKR {item.product.old_price}</span>
+                    )}
+                  </p>
+                  {item.product ? (
+                    <div className="cart-quantity-control" role="group" aria-label={`Quantity for ${itemName}`}>
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${itemName} quantity`}
+                        disabled={Boolean(updatingCartKey)}
+                        onClick={async () => {
+                          setUpdatingCartKey(item.cartKey);
+                          try {
+                            await removeFromToCart(item.productId, item.variant);
+                          } catch (error) {
+                            toast.error(error.message || 'Could not update your cart');
+                          } finally {
+                            setUpdatingCartKey('');
+                          }
+                        }}
+                      >
+                        −
+                      </button>
+                      <span className="cartitems-quantity" aria-live="polite">{item.quantity}</span>
+                      <button
+                        type="button"
+                        aria-label={`Increase ${itemName} quantity`}
+                        disabled={Boolean(updatingCartKey)}
+                        onClick={async () => {
+                          setUpdatingCartKey(item.cartKey);
+                          try {
+                            await addToCart(item.productId, item.variant);
+                          } catch (error) {
+                            toast.error(error.message || 'Could not update your cart');
+                          } finally {
+                            setUpdatingCartKey('');
+                          }
+                        }}
+                      >
+                        +
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="cartitems-quantity">{item.quantity}</span>
+                  )}
+                  <p>{item.product ? `PKR ${item.total}` : '—'}</p>
+                  <button
+                    type="button"
+                    className="cart-remove-button"
+                    disabled={Boolean(updatingCartKey)}
+                    onClick={async () => {
+                      setUpdatingCartKey(item.cartKey);
+                      try {
+                        await deleteFromCart(item.productId, item.variant);
+                        toast.info(`${itemName} removed from your cart`);
+                      } catch (error) {
+                        toast.error(error.message || 'Could not update your cart');
+                      } finally {
+                        setUpdatingCartKey('');
+                      }
+                    }}
+                    aria-label={`Remove ${itemName}, ${item.variantLabel}`}
+                    title="Remove item"
+                  >
+                    <ImCross aria-hidden="true" />
+                  </button>
+                </div>
+                <hr />
               </div>
-              <p>PKR {item.total}</p>
-              <button
-                type="button"
-                className="cart-remove-button"
-                disabled={Boolean(updatingCartKey)}
-                onClick={async () => {
-                  setUpdatingCartKey(item.cartKey);
-                  try {
-                    await deleteFromCart(item.product.id, item.variant);
-                    toast.info(`${item.product.name} removed from your cart`);
-                  } catch (error) {
-                    toast.error(error.message || 'Could not update your cart');
-                  } finally {
-                    setUpdatingCartKey('');
-                  }
-                }}
-                aria-label={`Remove ${item.product.name}, ${item.variantLabel}`}
-                title="Remove item"
-              >
-                <ImCross aria-hidden="true" />
-              </button>
-            </div>
-            <hr />
-          </div>
-        ))
+            );
+          })}
+        </>
       )}
       
       <div className="cartitem-down">
@@ -213,7 +219,13 @@ const CartItems = () => {
               localStorage.getItem('auth-token') ? '/checkout' : '/login',
               localStorage.getItem('auth-token') ? undefined : { state: { from: '/checkout' } }
             )}
-            disabled={cartItemsWithDetails.length === 0 || storeSettingsLoading || Boolean(storeSettingsError)}
+            disabled={
+              cartItemsWithDetails.length === 0 ||
+              hasUnavailableItems ||
+              Boolean(productsError) ||
+              storeSettingsLoading ||
+              Boolean(storeSettingsError)
+            }
           >
             Proceed To Checkout
           </button>

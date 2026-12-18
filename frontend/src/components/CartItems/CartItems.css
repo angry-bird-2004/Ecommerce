@@ -734,6 +734,26 @@ body {
   opacity: 0.55;
 }
 
+.cart-unavailable-notice {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 1px solid #e4a5a5;
+  border-radius: 8px;
+  background: #fff5f5;
+  color: #8f2d2d;
+}
+
+.cartitem-format-unavailable {
+  opacity: 0.78;
+}
+
+.cart-unavailable-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--text-color);
+  font-size: 1.5rem;
+}
+
 .cart-quantity-control {
   display: inline-flex;
   align-items: center;

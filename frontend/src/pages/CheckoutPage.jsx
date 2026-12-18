@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useContext } from "react";
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ShopContext } from '../../src/context/ShopContext';
 import "./Css/CheckoutPage.css";
 import {loadStripe} from '@stripe/stripe-js';
@@ -73,10 +73,7 @@ const StripeCardForm = ({ checkoutData, totalAmount, onPaymentSuccess, onPayment
             name: checkoutData.name,
             phone: checkoutData.phone,
             address: checkoutData.address,
-            city: checkoutData.city,
-            cardInfo: {
-              cardHolder: checkoutData.cardHolder
-            }
+            city: checkoutData.city
           }
         })
       });
@@ -177,6 +174,7 @@ const CheckoutPage = () => {
   } = useContext(ShopContext);
   const pricing = getCartPricing();
   const navigate = useNavigate();
+  const location = useLocation();
   const isAuthenticated = Boolean(localStorage.getItem('auth-token'));
 
   const [checkoutData, setCheckoutData] = useState({
@@ -193,6 +191,20 @@ const CheckoutPage = () => {
   const [alertMessage, setAlertMessage] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [cardErrors, setCardErrors] = useState({});
+
+  useEffect(() => {
+    const paymentMessage = location.state?.paymentError ||
+      (new URLSearchParams(location.search).get('payment') === 'cancelled'
+        ? 'Payment was cancelled. You were not charged.'
+        : '');
+    if (!paymentMessage) return;
+
+    setAlertType('error');
+    setAlertMessage(paymentMessage);
+    setShowAlert(true);
+    const timeoutId = setTimeout(() => setShowAlert(false), 5000);
+    return () => clearTimeout(timeoutId);
+  }, [location.search, location.state]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -232,10 +244,7 @@ const CheckoutPage = () => {
           'Content-Type': 'application/json',
           'auth-token': token
         },
-        body: JSON.stringify({
-          paymentIntentId: paymentIntentId,
-          orderData: checkoutData
-        })
+        body: JSON.stringify({ paymentIntentId })
       });
 
       const result = await confirmResponse.json();
@@ -666,9 +675,6 @@ const CheckoutPage = () => {
                     <span className="lock-icon">🔒</span>
                     <span>Secure SSL Encryption</span>
                   </div>
-                  <p className="test-card-note">
-                    <strong>Test Card:</strong> 4242 4242 4242 4242 | Exp: 12/34 | CVV: 123
-                  </p>
                 </div>
               </div>
             )}
