@@ -1,5 +1,22 @@
 
 
+.admin-page-message {
+  margin: 12px 0;
+  padding: 11px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.admin-page-message.error {
+  background: #fff1f0;
+  color: #b42318;
+}
+
+.admin-page-message.success {
+  background: #ecfdf3;
+  color: #067647;
+}
+
 .admin-page {
   padding: 20px;
   max-width: 1400px;

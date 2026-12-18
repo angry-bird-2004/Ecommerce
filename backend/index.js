@@ -19,7 +19,14 @@ const {
   calculateOrderPricing,
   normalizeStoreSettings,
 } = require('./pricing-utils');
-const { encodeCartKey, normalizeProductOptions, parseCartKey } = require('./catalog-utils');
+const {
+  encodeCartKey,
+  isValidProductExpiryDate,
+  normalizeProductName,
+  normalizeProductOptions,
+  normalizeProductVendorCost,
+  parseCartKey,
+} = require('./catalog-utils');
 const { rewriteLegacyImageUrls } = require('./image-utils');
 
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -219,14 +226,19 @@ app.use((req, res, next) => {
 });
 
 // Enhanced Product Schema with sizes
-const Product = mongoose.model("Product", {
+const productSchema = new mongoose.Schema({
   id: {
     type: Number,
     required: true,
+    unique: true,
   },
   name: {
     type: String,
     required: true,
+  },
+  nameKey: {
+    type: String,
+    select: false,
   },
   image: {
     type: String,
@@ -268,6 +280,22 @@ const Product = mongoose.model("Product", {
     type: String,
     default: '',
   },
+  vendorId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Vendor',
+    default: null,
+  },
+  vendorCost: {
+    type: Number,
+    min: 0,
+    default: null,
+  },
+  expiryDate: {
+    type: String,
+    default: '',
+    maxlength: 10,
+    match: /^$|^\d{4}-\d{2}-\d{2}$/,
+  },
   new_price: {
     type: Number,
     required: true,
@@ -288,7 +316,21 @@ const Product = mongoose.model("Product", {
     type: Boolean,
     default: true,
   },
-})
+});
+productSchema.index(
+  { nameKey: 1, category: 1, vendorId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { nameKey: { $type: 'string' } },
+    name: 'unique_product_name_category_vendor',
+  }
+);
+productSchema.index({ category: 1, vendorId: 1 }, { name: 'products_by_category_vendor' });
+const Product = mongoose.model('Product', productSchema);
+const SequenceCounter = mongoose.model('SequenceCounter', new mongoose.Schema({
+  _id: String,
+  value: { type: Number, required: true },
+}, { versionKey: false }), 'sequencecounters');
 
 const Category = mongoose.model('Category', new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 80 },
@@ -299,6 +341,16 @@ const Category = mongoose.model('Category', new mongoose.Schema({
     slug: { type: String, required: true },
   }],
 }));
+const Vendor = mongoose.model('Vendor', new mongoose.Schema({
+  name: { type: String, required: true, trim: true, maxlength: 120 },
+  businessName: { type: String, trim: true, maxlength: 120, default: '' },
+  email: { type: String, trim: true, lowercase: true, maxlength: 254, default: '' },
+  phone: { type: String, trim: true, maxlength: 40, default: '' },
+  address: { type: String, trim: true, maxlength: 500, default: '' },
+  notes: { type: String, trim: true, maxlength: 1000, default: '' },
+  shippingLeadTime: { type: String, trim: true, maxlength: 120, default: '' },
+  otherDetails: { type: String, trim: true, maxlength: 1000, default: '' },
+}, { timestamps: true }));
 const StoreSettings = mongoose.model('StoreSettings', new mongoose.Schema({
   key: { type: String, required: true, unique: true, default: 'store' },
   shippingFee: { type: Number, required: true, min: 0, default: DEFAULT_STORE_SETTINGS.shippingFee },
@@ -383,6 +435,157 @@ const formatCategory = (category) => ({
     name: subcategory.name,
     slug: subcategory.slug,
   })),
+});
+
+const findDuplicateProduct = async ({ name, category, vendorId, excludingId }) => {
+  const scope = { category, vendorId: vendorId || null };
+  if (excludingId !== undefined) scope.id = { $ne: excludingId };
+  const nameKey = normalizeProductName(name);
+  const indexedMatch = await Product.findOne({ ...scope, nameKey }).select('id name').lean();
+  if (indexedMatch) return indexedMatch;
+
+  const legacyProducts = await Product.find({ ...scope, nameKey: { $exists: false } })
+    .select('id name')
+    .lean();
+  return legacyProducts.find((product) => normalizeProductName(product.name) === nameKey) || null;
+};
+
+const reserveProductId = async () => {
+  const highestProduct = await Product.findOne({}).sort({ id: -1 }).select('id').lean();
+  const minimumSequence = Math.max(0, Math.floor(highestProduct?.id || 0));
+  try {
+    await SequenceCounter.updateOne(
+      { _id: 'product' },
+      { $max: { value: minimumSequence } },
+      { upsert: true, setDefaultsOnInsert: false }
+    );
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+  }
+
+  const counter = await SequenceCounter.findOneAndUpdate(
+    { _id: 'product' },
+    { $inc: { value: 1 } },
+    { new: true, upsert: true, setDefaultsOnInsert: false }
+  );
+  if (!Number.isInteger(counter?.value) || counter.value < 1) {
+    throw new Error('Could not reserve a unique product ID');
+  }
+  return counter.value;
+};
+
+const formatVendor = (vendor, productCount = 0) => ({
+  id: vendor._id.toString(),
+  name: vendor.name,
+  businessName: vendor.businessName || '',
+  email: vendor.email || '',
+  phone: vendor.phone || '',
+  address: vendor.address || '',
+  notes: vendor.notes || '',
+  shippingLeadTime: vendor.shippingLeadTime || '',
+  otherDetails: vendor.otherDetails || '',
+  productCount,
+});
+
+const normalizeVendorInput = (body) => {
+  body = body || {};
+  const vendor = {
+    name: typeof body.name === 'string' ? body.name.trim() : '',
+    businessName: typeof body.businessName === 'string' ? body.businessName.trim() : '',
+    email: typeof body.email === 'string' ? body.email.trim().toLowerCase() : '',
+    phone: typeof body.phone === 'string' ? body.phone.trim() : '',
+    address: typeof body.address === 'string' ? body.address.trim() : '',
+    notes: typeof body.notes === 'string' ? body.notes.trim() : '',
+    shippingLeadTime: typeof body.shippingLeadTime === 'string' ? body.shippingLeadTime.trim() : '',
+    otherDetails: typeof body.otherDetails === 'string' ? body.otherDetails.trim() : '',
+  };
+  if (!vendor.name || vendor.name.length > 120 || vendor.businessName.length > 120 ||
+      vendor.email.length > 254 || vendor.phone.length > 40 ||
+      vendor.address.length > 500 || vendor.notes.length > 1000 ||
+      vendor.shippingLeadTime.length > 120 || vendor.otherDetails.length > 1000 ||
+      (vendor.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vendor.email))) {
+    return null;
+  }
+  return vendor;
+};
+
+app.get('/vendors', fetchAdmin, async (req, res) => {
+  try {
+    const [vendors, counts] = await Promise.all([
+      Vendor.find({}).sort({ name: 1 }).lean(),
+      Product.aggregate([
+        { $match: { vendorId: { $ne: null } } },
+        { $group: { _id: '$vendorId', count: { $sum: 1 } } },
+      ]),
+    ]);
+    const countByVendor = new Map(counts.map(({ _id, count }) => [_id.toString(), count]));
+    res.json({
+      success: true,
+      vendors: vendors.map((vendor) => formatVendor(vendor, countByVendor.get(vendor._id.toString()) || 0)),
+    });
+  } catch (error) {
+    console.error('Error fetching vendors:', error);
+    res.status(500).json({ success: false, message: 'Could not load vendors' });
+  }
+});
+
+app.post('/vendors', fetchAdmin, async (req, res) => {
+  try {
+    const vendorInput = normalizeVendorInput(req.body);
+    if (!vendorInput) {
+      return res.status(400).json({ success: false, message: 'Enter a valid vendor name and contact details' });
+    }
+    const vendor = await Vendor.create(vendorInput);
+    res.status(201).json({ success: true, vendor: formatVendor(vendor) });
+  } catch (error) {
+    console.error('Error creating vendor:', error);
+    res.status(500).json({ success: false, message: 'Could not create vendor' });
+  }
+});
+
+app.put('/vendors/:id', fetchAdmin, async (req, res) => {
+  try {
+    const vendorInput = normalizeVendorInput(req.body);
+    if (!mongoose.isValidObjectId(req.params.id) || !vendorInput) {
+      return res.status(400).json({ success: false, message: 'Enter a valid vendor name and contact details' });
+    }
+    const vendor = await Vendor.findByIdAndUpdate(
+      req.params.id,
+      vendorInput,
+      { new: true, runValidators: true }
+    ).lean();
+    if (!vendor) {
+      return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+    const productCount = await Product.countDocuments({ vendorId: vendor._id });
+    res.json({ success: true, vendor: formatVendor(vendor, productCount) });
+  } catch (error) {
+    console.error('Error updating vendor:', error);
+    res.status(500).json({ success: false, message: 'Could not update vendor' });
+  }
+});
+
+app.delete('/vendors/:id', fetchAdmin, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'A valid vendor ID is required' });
+    }
+    const vendor = await Vendor.findById(req.params.id);
+    if (!vendor) {
+      return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+    if (await Product.exists({ vendorId: vendor._id })) {
+      return res.status(409).json({
+        success: false,
+        message: "Move or remove this vendor's products before deleting it",
+      });
+    }
+    await vendor.deleteOne();
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Error deleting vendor:', error);
+    res.status(500).json({ success: false, message: 'Could not delete vendor' });
+  }
 });
 
 app.get('/categories', async (req, res) => {
@@ -557,6 +760,11 @@ app.delete('/categories/:id/subcategories/:subcategoryId', fetchAdmin, async (re
 app.post('/addproduct', fetchAdmin, async (req, res) => {
   try {
     const { name, category, subcategory } = req.body;
+    const requestedVendorId = req.body.vendorId || null;
+    const vendorCost = normalizeProductVendorCost(req.body.vendorCost);
+    const expiryDate = req.body.expiryDate === undefined || req.body.expiryDate === null
+      ? ''
+      : req.body.expiryDate;
     const newPrice = Number(req.body.new_price);
     const oldPrice = req.body.old_price === '' || req.body.old_price === undefined
       ? newPrice
@@ -565,6 +773,12 @@ app.post('/addproduct', fetchAdmin, async (req, res) => {
     const images = Array.isArray(req.body.images) ? req.body.images : [req.body.image].filter(Boolean);
     const selectedCategory = await Category.findOne({ slug: category });
     const selectedSubcategory = selectedCategory?.subcategories.find((entry) => entry.slug === subcategory);
+    if (requestedVendorId && !mongoose.isValidObjectId(requestedVendorId)) {
+      return res.status(400).json({ success: false, message: 'Choose a valid vendor' });
+    }
+    const selectedVendor = requestedVendorId
+      ? await Vendor.findById(requestedVendorId).select('_id')
+      : null;
     let productOptions;
 
     try {
@@ -580,6 +794,7 @@ app.post('/addproduct', fetchAdmin, async (req, res) => {
     if (!name?.trim() || !images.length || images.length > MAX_PRODUCT_IMAGES ||
         images.some((image) => typeof image !== 'string' || !image.trim()) ||
         !selectedCategory || (subcategory && !selectedSubcategory) ||
+        (requestedVendorId && !selectedVendor) ||
         description.length > 4000 ||
         !Number.isFinite(newPrice) || newPrice < 0 ||
         !Number.isFinite(oldPrice) || oldPrice < 0) {
@@ -591,18 +806,39 @@ app.post('/addproduct', fetchAdmin, async (req, res) => {
     if (newPrice > oldPrice) {
       return res.status(400).json({ success: false, message: 'Sale price cannot exceed regular price' });
     }
+    if (!vendorCost.valid || !isValidProductExpiryDate(expiryDate)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter a non-negative vendor cost and a valid expiry date',
+      });
+    }
 
-    const latestProduct = await Product.findOne({}).sort({ id: -1 }).select('id').lean();
+    const duplicateProduct = await findDuplicateProduct({
+      name,
+      category,
+      vendorId: selectedVendor?._id,
+    });
+    if (duplicateProduct) {
+      return res.status(409).json({
+        success: false,
+        message: `This product already exists for the selected vendor and category (product ID ${duplicateProduct.id}).`,
+        productId: duplicateProduct.id,
+      });
+    }
 
     const newProduct = new Product({
-      id: (latestProduct?.id || 0) + 1,
+      id: await reserveProductId(),
       name: name.trim(),
+      nameKey: normalizeProductName(name),
       image: images[0].trim(),
       images: images.map((image) => image.trim()),
       description,
       ...productOptions,
       category,
       subcategory: subcategory || '',
+      vendorId: selectedVendor?._id || null,
+      vendorCost: vendorCost.value,
+      expiryDate,
       new_price: newPrice,
       old_price: oldPrice,
     });
@@ -615,6 +851,15 @@ app.post('/addproduct', fetchAdmin, async (req, res) => {
     });
   } catch (error) {
     console.error(" Error adding product:", error);
+    if (error.code === 11000) {
+      const isIdConflict = Boolean(error.keyPattern?.id);
+      return res.status(409).json({
+        success: false,
+        message: isIdConflict
+          ? 'A product ID conflict occurred. Please retry the save.'
+          : 'This product already exists for the selected vendor and category.',
+      });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 });
@@ -646,11 +891,25 @@ app.put('/updateproduct/:id', fetchAdmin, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const { name, category, subcategory } = req.body;
+    const requestedVendorId = req.body.vendorId || null;
     const newPrice = Number(req.body.new_price);
     const oldPrice = Number(req.body.old_price);
     const selectedCategory = await Category.findOne({ slug: category });
     const selectedSubcategory = selectedCategory?.subcategories.find((entry) => entry.slug === subcategory);
     const existingProduct = await Product.findOne({ id });
+    const vendorCost = normalizeProductVendorCost(
+      req.body.vendorCost,
+      existingProduct?.vendorCost ?? null
+    );
+    const expiryDate = req.body.expiryDate === undefined
+      ? existingProduct?.expiryDate || ''
+      : req.body.expiryDate || '';
+    if (requestedVendorId && !mongoose.isValidObjectId(requestedVendorId)) {
+      return res.status(400).json({ success: false, message: 'Choose a valid vendor' });
+    }
+    const selectedVendor = requestedVendorId
+      ? await Vendor.findById(requestedVendorId).select('_id')
+      : null;
     const images = req.body.images === undefined
       ? existingProduct?.images?.length ? existingProduct.images : [req.body.image || existingProduct?.image]
       : req.body.images;
@@ -659,28 +918,54 @@ app.put('/updateproduct/:id', fetchAdmin, async (req, res) => {
         !images.length || images.length > MAX_PRODUCT_IMAGES ||
         images.some((image) => typeof image !== 'string' || !image.trim()) ||
         !selectedCategory || (subcategory && !selectedSubcategory) ||
+        (requestedVendorId && !selectedVendor) ||
         !Number.isFinite(newPrice) || newPrice < 0 ||
-        !Number.isFinite(oldPrice) || oldPrice < 0) {
+        !Number.isFinite(oldPrice) || oldPrice < 0 ||
+        !vendorCost.valid || !isValidProductExpiryDate(expiryDate)) {
       return res.status(400).json({
         success: false,
-        message: 'Enter a valid product name, up to 10 images, category, and non-negative prices',
+        message: 'Enter a valid product name, up to 10 images, category, and valid prices and expiry',
       });
     }
     if (newPrice > oldPrice) {
       return res.status(400).json({ success: false, message: 'Sale price cannot exceed regular price' });
+    }
+    if (req.body.available !== undefined && typeof req.body.available !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'Product availability must be true or false' });
     }
 
     if (!existingProduct) {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
+    const duplicateProduct = await findDuplicateProduct({
+      name,
+      category,
+      vendorId: selectedVendor?._id,
+      excludingId: id,
+    });
+    if (duplicateProduct) {
+      return res.status(409).json({
+        success: false,
+        message: `This product already exists for the selected vendor and category (product ID ${duplicateProduct.id}).`,
+        productId: duplicateProduct.id,
+      });
+    }
+
     existingProduct.name = name.trim();
+    existingProduct.nameKey = normalizeProductName(name);
     existingProduct.image = images[0].trim();
     existingProduct.images = images.map((image) => image.trim());
     existingProduct.category = category;
     existingProduct.subcategory = subcategory || '';
+    existingProduct.vendorId = selectedVendor?._id || null;
+    existingProduct.vendorCost = vendorCost.value;
+    existingProduct.expiryDate = expiryDate;
     existingProduct.new_price = newPrice;
     existingProduct.old_price = oldPrice;
+    if (req.body.available !== undefined) {
+      existingProduct.available = req.body.available;
+    }
     if (req.body.description !== undefined) {
       if (typeof req.body.description !== 'string' || req.body.description.length > 4000) {
         return res.status(400).json({ success: false, message: 'Product description must be 4000 characters or fewer' });
@@ -707,42 +992,77 @@ app.put('/updateproduct/:id', fetchAdmin, async (req, res) => {
     res.json({ success: true, product });
   } catch (error) {
     console.error('Error updating product:', error);
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'This product already exists for the selected vendor and category.',
+      });
+    }
     res.status(500).json({ success: false, message: 'Could not update product' });
   }
 });
 
-// API for getting all products
+const getProductsForCatalog = async (includeAdminDetails) => {
+  const products = await Product.find(
+    includeAdminDetails ? {} : { available: { $ne: false } }
+  ).lean();
+  const categorySlugs = [...new Set(products.map((product) => product.category).filter(Boolean))];
+  const vendorIds = includeAdminDetails
+    ? [...new Set(products.map((product) => product.vendorId?.toString()).filter(Boolean))]
+    : [];
+  const [categories, vendors] = await Promise.all([
+    Category.find({ slug: { $in: categorySlugs } }).lean(),
+    includeAdminDetails
+      ? Vendor.find({ _id: { $in: vendorIds } }).select('name').lean()
+      : Promise.resolve([]),
+  ]);
+  const categoryMap = new Map(categories.map((category) => [category.slug, category]));
+  const vendorMap = new Map(vendors.map((vendor) => [vendor._id.toString(), vendor.name]));
+
+  return products.map((product) => {
+    const category = categoryMap.get(product.category);
+    const { reviews = [], vendorId, vendorCost, expiryDate, nameKey, ...catalogProduct } = product;
+    const reviewsCount = reviews.length;
+    const averageRating = reviewsCount
+      ? reviews.reduce((total, review) => total + Number(review.rating || 0), 0) / reviewsCount
+      : 0;
+    return {
+      ...catalogProduct,
+      reviewsCount,
+      averageRating,
+      category_name: category?.name || product.category,
+      purchase_mode: category?.purchaseMode || 'checkout',
+      subcategory_name: category?.subcategories.find((subcategory) =>
+        subcategory.slug === product.subcategory
+      )?.name || product.subcategory || '',
+      ...(includeAdminDetails ? {
+        vendorId: vendorId?.toString() || '',
+        vendorCost: vendorCost ?? null,
+        expiryDate: expiryDate || '',
+        vendor_name: vendorId ? vendorMap.get(vendorId.toString()) || '' : '',
+      } : {}),
+    };
+  });
+};
+
+app.get('/admin/products', fetchAdmin, async (req, res) => {
+  try {
+    res.json({ success: true, products: await getProductsForCatalog(true) });
+  } catch (error) {
+    console.error('Error fetching admin products:', error);
+    res.status(500).json({ success: false, message: 'Could not load products' });
+  }
+});
+
 app.get('/allproducts', async (req, res) => {
   try {
-    const products = await Product.find({}).lean();
-    const categorySlugs = [...new Set(products.map((product) => product.category).filter(Boolean))];
-    const categories = await Category.find({ slug: { $in: categorySlugs } }).lean();
-    const categoryMap = new Map(categories.map((category) => [category.slug, category]));
-    const productsWithCategoryNames = products.map((product) => {
-      const category = categoryMap.get(product.category);
-      const { reviews = [], ...publicProduct } = product;
-      const reviewsCount = reviews.length;
-      const averageRating = reviewsCount
-        ? reviews.reduce((total, review) => total + Number(review.rating || 0), 0) / reviewsCount
-        : 0;
-      return {
-        ...publicProduct,
-        reviewsCount,
-        averageRating,
-        category_name: category?.name || product.category,
-        purchase_mode: category?.purchaseMode || 'checkout',
-        subcategory_name: category?.subcategories.find((subcategory) =>
-          subcategory.slug === product.subcategory
-        )?.name || product.subcategory || '',
-      };
-    });
-    console.log("All Products Fetched");
-    res.json(productsWithCategoryNames);
+    console.log('All Products Fetched');
+    res.json(await getProductsForCatalog(false));
   } catch (error) {
-    console.error(" Error fetching products:", error);
+    console.error('Error fetching products:', error);
     res.status(500).json({ success: false, message: error.message });
   }
-})
+});
 
 const User = mongoose.model('User', {
   name: {
@@ -1439,8 +1759,10 @@ app.post('/auth/google', async (req, res) => {
 // New collections API
 app.get('/newcollections', async (req, res) => {
   try {
-    let products = await Product.find({});
-    let newcollection = products.slice(-8);
+    const newcollection = await Product.find({ available: { $ne: false } })
+      .select('-vendorId -vendorCost -expiryDate')
+      .sort({ date: -1 })
+      .limit(8);
     console.log(" NewCollection fetched");
     res.json(newcollection);
   } catch (error) {
@@ -1452,7 +1774,10 @@ app.get('/newcollections', async (req, res) => {
 // Return products across all categories for the storefront's featured section.
 app.get('/popularinwomen', async (req, res) => {
   try {
-    const products = await Product.find({ available: { $ne: false } }).sort({ date: -1 }).limit(4);
+    const products = await Product.find({ available: { $ne: false } })
+      .select('-vendorId -vendorCost -expiryDate')
+      .sort({ date: -1 })
+      .limit(4);
     res.json(products);
   } catch (error) {
     console.error("Error fetching featured products:", error);

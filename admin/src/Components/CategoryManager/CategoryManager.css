@@ -126,6 +126,17 @@
   color: #b54708;
 }
 
+.category-products-link {
+  color: #3157c8;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.category-products-link:hover {
+  text-decoration: underline;
+}
+
 .category-card h3 {
   margin: 20px 0 8px;
   font-size: 15px;

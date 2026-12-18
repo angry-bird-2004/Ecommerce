@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import './AddProduct.css';
 import upload_area from '../../assets/upload_area.svg';
 import { ToastContainer, toast } from 'react-toastify';
@@ -10,10 +10,14 @@ const MAX_IMAGE_SIZE = 4 * 1024 * 1024;
 const MAX_IMAGES = 10;
 
 const AddProduct = () => {
+  const [searchParams] = useSearchParams();
   const [productDetails, setProductDetails] = useState({
     name: '',
     category: '',
     subcategory: '',
+    vendorId: searchParams.get('vendor') || '',
+    vendorCost: '',
+    expiryDate: '',
     description: '',
     new_price: '',
     old_price: '',
@@ -21,12 +25,18 @@ const AddProduct = () => {
     stock: '1',
   });
   const [categories, setCategories] = useState([]);
+  const [vendors, setVendors] = useState([]);
+  const [existingProducts, setExistingProducts] = useState([]);
   const [categoryError, setCategoryError] = useState('');
+  const [vendorError, setVendorError] = useState('');
+  const [suggestionError, setSuggestionError] = useState('');
   const [images, setImages] = useState([]);
+  const [imageUrls, setImageUrls] = useState([]);
   const [variants, setVariants] = useState([]);
   const [specifications, setSpecifications] = useState([]);
   const [previewUrls, setPreviewUrls] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+  const [selectedProductId, setSelectedProductId] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -55,12 +65,105 @@ const AddProduct = () => {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    adminFetch('/admin/products')
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data.success || !Array.isArray(data.products)) {
+          throw new Error(data.message || 'Could not load product suggestions');
+        }
+        return data.products;
+      })
+      .then((products) => {
+        if (active) setExistingProducts(products);
+      })
+      .catch((error) => {
+        console.error('Error fetching product suggestions:', error);
+        if (active) setSuggestionError(error.message || 'Could not load product suggestions');
+      });
+
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    adminFetch('/vendors')
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data.success || !Array.isArray(data.vendors)) {
+          throw new Error(data.message || 'Could not load vendors');
+        }
+        return data.vendors;
+      })
+      .then((loadedVendors) => {
+        if (active) setVendors(loadedVendors);
+      })
+      .catch((error) => {
+        console.error('Error fetching vendors:', error);
+        if (active) setVendorError(error.message || 'Could not load vendors');
+      });
+
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     const urls = images.map((image) => URL.createObjectURL(image));
     setPreviewUrls(urls);
     return () => urls.forEach((url) => URL.revokeObjectURL(url));
   }, [images]);
 
   const selectedCategory = categories.find((category) => category.slug === productDetails.category);
+  const categoryMatches = existingProducts.filter((product) =>
+    product.category === productDetails.category
+  );
+  const vendorMatches = existingProducts.filter((product) =>
+    String(product.vendorId || '') === productDetails.vendorId
+  );
+  const exactMatches = productDetails.category && productDetails.vendorId
+    ? categoryMatches.filter((product) => String(product.vendorId || '') === productDetails.vendorId)
+    : [];
+  const suggestedProducts = exactMatches.length
+    ? exactMatches
+    : productDetails.vendorId
+      ? vendorMatches
+      : productDetails.category
+        ? categoryMatches
+        : [];
+
+  const applyProductSuggestion = (productId) => {
+    const product = existingProducts.find((entry) => String(entry.id) === productId);
+    if (!product) return;
+
+    const regularPrice = Number(product.old_price);
+    const salePrice = Number(product.new_price);
+    setProductDetails((current) => ({
+      ...current,
+      name: product.name || '',
+      description: product.description || '',
+      category: product.category || current.category,
+      subcategory: product.subcategory || '',
+      vendorId: current.vendorId || String(product.vendorId || ''),
+      vendorCost: product.vendorCost == null ? '' : String(product.vendorCost),
+      expiryDate: product.expiryDate || '',
+      new_price: product.new_price == null ? '' : String(product.new_price),
+      old_price: product.old_price == null ? '' : String(product.old_price),
+      discountPercent: regularPrice > salePrice && regularPrice > 0
+        ? String(Math.round((regularPrice - salePrice) / regularPrice * 10000) / 100)
+        : '',
+      stock: String(product.stock ?? 1),
+    }));
+    setImageUrls((product.images?.length ? product.images : [product.image])
+      .filter((image) => typeof image === 'string' && image.trim())
+      .slice(0, MAX_IMAGES));
+    setImages([]);
+    setVariants((product.variants || []).map((variant) => ({
+      label: variant.label,
+      stock: String(variant.stock),
+    })));
+    setSpecifications((product.specifications || []).map((specification) => ({ ...specification })));
+    setSelectedProductId(String(product.id));
+    toast.info(`Product ID ${product.id} selected. Saving will update this product.`);
+  };
 
   const changeHandler = (event) => {
     const { name, value } = event.target;
@@ -103,7 +206,7 @@ const AddProduct = () => {
     const selectedFiles = Array.from(event.target.files || []);
     event.target.value = '';
     if (!selectedFiles.length) return;
-    if (images.length + selectedFiles.length > MAX_IMAGES) {
+    if (imageUrls.length + images.length + selectedFiles.length > MAX_IMAGES) {
       toast.error(`Choose no more than ${MAX_IMAGES} images`);
       return;
     }
@@ -128,7 +231,7 @@ const AddProduct = () => {
 
   const addProduct = async (event) => {
     event.preventDefault();
-    if (!images.length) {
+    if (!images.length && !imageUrls.length) {
       toast.error('Choose at least one product image');
       return;
     }
@@ -137,7 +240,13 @@ const AddProduct = () => {
     const oldPrice = productDetails.old_price === '' ? newPrice : Number(productDetails.old_price);
     if (!Number.isFinite(newPrice) || !Number.isFinite(oldPrice) ||
         newPrice < 0 || oldPrice < 0 || newPrice > oldPrice) {
-      toast.error('Enter valid prices; the price cannot exceed the compare-at price');
+      toast.error('Enter valid prices; selling price cannot exceed market price');
+      return;
+    }
+
+    const vendorCost = productDetails.vendorCost === '' ? null : Number(productDetails.vendorCost);
+    if (vendorCost !== null && (!Number.isFinite(vendorCost) || vendorCost < 0)) {
+      toast.error('Vendor cost must be a non-negative number');
       return;
     }
 
@@ -163,7 +272,7 @@ const AddProduct = () => {
 
     setSubmitting(true);
     try {
-      const imageUrls = [];
+      const uploadedImageUrls = [];
       for (const image of images) {
         const uploadForm = new FormData();
         uploadForm.append('product', image);
@@ -177,41 +286,68 @@ const AddProduct = () => {
             !Array.isArray(uploadData.image_urls) || uploadData.image_urls.length !== 1) {
           throw new Error(uploadData.message || 'Image upload failed');
         }
-        imageUrls.push(uploadData.image_urls[0]);
+        uploadedImageUrls.push(uploadData.image_urls[0]);
       }
+      const productImages = [...imageUrls, ...uploadedImageUrls];
 
-      const response = await adminFetch('/addproduct', {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          ...productDetails,
-          new_price: newPrice,
-          old_price: oldPrice,
-          stock,
-          variants: variants.map((variant) => ({
-            label: variant.label.trim(),
-            stock: Number(variant.stock),
-          })),
-          specifications: specifications.map(({ name, value }) => ({
-            name: name.trim(),
-            value: value.trim(),
-          })),
-          images: imageUrls,
-        }),
-      });
+      const isUpdating = Boolean(selectedProductId);
+      const response = await adminFetch(
+        isUpdating ? `/updateproduct/${selectedProductId}` : '/addproduct',
+        {
+          method: isUpdating ? 'PUT' : 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            ...productDetails,
+            new_price: newPrice,
+            old_price: oldPrice,
+            vendorCost,
+            stock,
+            variants: variants.map((variant) => ({
+              label: variant.label.trim(),
+              stock: Number(variant.stock),
+            })),
+            specifications: specifications.map(({ name, value }) => ({
+              name: name.trim(),
+              value: value.trim(),
+            })),
+            images: productImages,
+          }),
+        }
+      );
       const data = await response.json();
       if (!response.ok || !data.success) {
-        throw new Error(data.message || 'Could not add product');
+        throw new Error(data.message || `Could not ${isUpdating ? 'update' : 'add'} product`);
       }
 
-      toast.success('Product added successfully');
+      if (isUpdating && data.product) {
+        const savedVendorId = String(data.product.vendorId || '');
+        setExistingProducts((products) => products.map((product) =>
+          String(product.id) === selectedProductId
+            ? {
+              ...product,
+              ...data.product,
+              vendorId: savedVendorId,
+              vendor_name: vendors.find((vendor) => vendor.id === savedVendorId)?.name || '',
+              category_name: categories.find((category) =>
+                category.slug === data.product.category
+              )?.name || data.product.category,
+            }
+            : product
+        ));
+      }
+
+      toast.success(isUpdating ? 'Product updated successfully' : 'Product added successfully');
+      setSelectedProductId('');
       setProductDetails((current) => ({
         name: '',
         category: current.category,
         subcategory: '',
+        vendorId: '',
+        vendorCost: '',
+        expiryDate: '',
         description: '',
         new_price: '',
         old_price: '',
@@ -219,6 +355,7 @@ const AddProduct = () => {
         stock: '1',
       }));
       setImages([]);
+      setImageUrls([]);
       setVariants([]);
       setSpecifications([]);
     } catch (error) {
@@ -231,7 +368,7 @@ const AddProduct = () => {
 
   return (
     <form className="add-product" onSubmit={addProduct}>
-      <h1>Add a product</h1>
+      <h1>{selectedProductId ? `Update product ID ${selectedProductId}` : 'Add a product'}</h1>
       <div className="addprodcut-itemfield">
         <p>Product name</p>
         <input
@@ -259,7 +396,7 @@ const AddProduct = () => {
 
       <div className="addproduct-price">
         <div className="addprodcut-itemfield">
-          <p>Sale price (PKR)</p>
+          <p>Your selling price (PKR)</p>
           <input
             value={productDetails.new_price}
             onChange={changeHandler}
@@ -272,7 +409,7 @@ const AddProduct = () => {
           />
         </div>
         <div className="addprodcut-itemfield">
-          <p>Regular price (compare-at)</p>
+          <p>Market price (PKR)</p>
           <input
             value={productDetails.old_price}
             onChange={changeHandler}
@@ -280,11 +417,23 @@ const AddProduct = () => {
             min="0"
             step="0.01"
             name="old_price"
-            placeholder="Optional; defaults to sale price"
+            placeholder="Optional; defaults to selling price"
           />
         </div>
         <div className="addprodcut-itemfield">
-          <p>Product discount (%)</p>
+          <p>Vendor price / cost (PKR)</p>
+          <input
+            value={productDetails.vendorCost}
+            onChange={changeHandler}
+            type="number"
+            min="0"
+            step="0.01"
+            name="vendorCost"
+            placeholder="Optional"
+          />
+        </div>
+        <div className="addprodcut-itemfield">
+          <p>Discount from market price (%)</p>
           <input
             value={productDetails.discountPercent}
             onChange={changeHandler}
@@ -296,8 +445,19 @@ const AddProduct = () => {
             placeholder="Optional"
             disabled={productDetails.old_price === ''}
           />
-          <p className="addproduct-category-help">Enter a regular price first, or set a sale price directly.</p>
+          <p className="addproduct-category-help">Enter a market price first, or set a selling price directly.</p>
         </div>
+      </div>
+
+      <div className="addprodcut-itemfield">
+        <label htmlFor="product-expiry">Expiry date (optional)</label>
+        <input
+          id="product-expiry"
+          value={productDetails.expiryDate}
+          onChange={changeHandler}
+          type="date"
+          name="expiryDate"
+        />
       </div>
 
       <div className="addprodcut-itemfield">
@@ -344,6 +504,60 @@ const AddProduct = () => {
         {selectedCategory && !selectedCategory.subcategories?.length && (
           <p className="addproduct-category-help">
             Add subcategories on the <Link to="/categories">Categories page</Link>.
+          </p>
+        )}
+      </div>
+
+      <div className="addprodcut-itemfield">
+        <p>Vendor (optional)</p>
+        <select
+          name="vendorId"
+          className="addproduct-selector"
+          value={productDetails.vendorId}
+          onChange={changeHandler}
+        >
+          <option value="">No vendor assigned</option>
+          {vendors.map((vendor) => (
+            <option key={vendor.id} value={vendor.id}>{vendor.name}</option>
+          ))}
+        </select>
+        {vendorError && <p className="addproduct-error" role="alert">{vendorError}</p>}
+        <p className="addproduct-category-help">
+          Add or update vendor details on the <Link to="/vendors">Vendors page</Link>.
+        </p>
+      </div>
+
+      <div className="addprodcut-itemfield">
+        <label htmlFor="product-suggestion">Select an existing product to update (optional)</label>
+        <select
+          id="product-suggestion"
+          className="addproduct-selector"
+          value=""
+          onChange={(event) => applyProductSuggestion(event.target.value)}
+          disabled={!suggestedProducts.length}
+        >
+          <option value="">
+            {suggestedProducts.length ? 'Choose a product to update' : 'No saved matches for this category and vendor'}
+          </option>
+          {suggestedProducts.map((product) => (
+            <option key={product.id} value={String(product.id)}>
+              ID {product.id} — {product.name} — {product.vendor_name || 'Unassigned vendor'} — {product.category_name || product.category}
+            </option>
+          ))}
+        </select>
+        {suggestionError ? (
+          <p className="addproduct-error" role="alert">{suggestionError}</p>
+        ) : (
+          <p className="addproduct-category-help">
+            Selecting a saved product updates it instead of creating a duplicate. New products are created only when no saved product is selected.
+          </p>
+        )}
+        {selectedProductId && (
+          <p className="addproduct-category-help">
+            Updating product ID {selectedProductId}.{' '}
+            <button type="button" onClick={() => setSelectedProductId('')}>
+              Create a separate product instead
+            </button>
           </p>
         )}
       </div>
@@ -483,6 +697,18 @@ const AddProduct = () => {
             multiple
             hidden
           />
+          {imageUrls.map((image, index) => (
+            <div className="addproduct-image-preview" key={`saved-${image}-${index}`}>
+              <img src={image} alt={`Copied product picture ${index + 1}`} />
+              <button
+                type="button"
+                onClick={() => setImageUrls((current) => current.filter((_, imageIndex) => imageIndex !== index))}
+                aria-label={`Remove copied picture ${index + 1}`}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
           {images.map((image, index) => (
             <div className="addproduct-image-preview" key={`${image.name}-${image.lastModified}-${index}`}>
               <img src={previewUrls[index] || upload_area} alt={`Product preview ${index + 1}`} />
@@ -499,7 +725,7 @@ const AddProduct = () => {
       </div>
 
       <button type="submit" className="addproduct-btn" disabled={submitting || !categories.length}>
-        {submitting ? 'Adding…' : 'Add product'}
+        {submitting ? 'Saving…' : selectedProductId ? 'Update product' : 'Add product'}
       </button>
       <ToastContainer />
     </form>

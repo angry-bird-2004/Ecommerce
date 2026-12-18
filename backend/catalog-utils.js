@@ -18,6 +18,10 @@ const parseCartKey = (key) => {
 const encodeCartKey = (productId, option) =>
   `${productId}_${encodeURIComponent(option)}`;
 
+const normalizeProductName = (name) => typeof name === 'string'
+  ? name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
+  : '';
+
 const normalizeProductOptions = ({ variants, specifications, stock }) => {
   if (!Number.isInteger(stock) || stock < 0) {
     throw new Error('Stock must be a non-negative whole number');
@@ -56,4 +60,29 @@ const normalizeProductOptions = ({ variants, specifications, stock }) => {
   };
 };
 
-module.exports = { encodeCartKey, normalizeProductOptions, parseCartKey };
+const normalizeProductVendorCost = (value, fallback = null) => {
+  if (value === undefined) return { value: fallback, valid: true };
+  if (value === null || value === '') return { value: null, valid: true };
+  if ((typeof value !== 'number' && typeof value !== 'string') ||
+      (typeof value === 'string' && !value.trim())) {
+    return { value: null, valid: false };
+  }
+  const cost = Number(value);
+  return { value: cost, valid: Number.isFinite(cost) && cost >= 0 };
+};
+
+const isValidProductExpiryDate = (value) => {
+  if (value === undefined || value === null || value === '') return true;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
+
+module.exports = {
+  encodeCartKey,
+  isValidProductExpiryDate,
+  normalizeProductName,
+  normalizeProductOptions,
+  normalizeProductVendorCost,
+  parseCartKey,
+};

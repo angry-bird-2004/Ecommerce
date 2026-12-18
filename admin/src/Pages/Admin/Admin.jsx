@@ -6,7 +6,9 @@ import AddProduct from '../../Components/AddProduct/AddProduct'
 import ListProduct from '../../Components/ListProduct/ListProduct'
 import Adminorder from '../../Components/Adminorder'
 import CategoryManager from '../../Components/CategoryManager/CategoryManager'
+import VendorManager from '../../Components/VendorManager/VendorManager'
 import StoreSettings from '../../Components/StoreSettings/StoreSettings'
+import AdminDashboard from '../../Components/AdminDashboard/AdminDashboard'
 import { apiUrl } from '../../api'
 
 const Admin = () => {
@@ -78,13 +80,15 @@ const Admin = () => {
      <button className="admin-logout" type="button" onClick={logout}>Sign out</button>
      <Sidebar/>
      <Routes>
-       <Route path='/' element={<Navigate to='/listproduct' replace />} />
+       <Route path='/' element={<Navigate to='/dashboard' replace />} />
+       <Route path='/dashboard' element={<AdminDashboard/>}/>
        <Route path='/addproduct' element={<AddProduct/>}/>
        <Route path='/listproduct' element={<ListProduct/>}/>
        <Route path='/categories' element={<CategoryManager/>}/>
+       <Route path='/vendors' element={<VendorManager/>}/>
        <Route path='/settings' element={<StoreSettings/>}/>
        <Route path='/adminorder' element={<Adminorder/>}/>
-       <Route path='*' element={<Navigate to='/listproduct' replace />} />
+       <Route path='*' element={<Navigate to='/dashboard' replace />} />
      </Routes>
     </div>
   )

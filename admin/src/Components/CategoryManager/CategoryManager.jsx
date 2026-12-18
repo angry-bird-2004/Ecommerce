@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { adminFetch } from '../../api';
 import './CategoryManager.css';
 
@@ -197,6 +198,12 @@ const CategoryManager = () => {
                     <span className={`category-purchase-mode ${category.purchaseMode === 'inquiry' ? 'inquiry' : ''}`}>
                       {category.purchaseMode === 'inquiry' ? 'Contact first' : 'Direct checkout'}
                     </span>
+                    <Link
+                      className="category-products-link"
+                      to={`/listproduct?category=${encodeURIComponent(category.slug)}`}
+                    >
+                      Manage products
+                    </Link>
                   </div>
                   <div>
                     <button type="button" onClick={() => setEditingCategory({

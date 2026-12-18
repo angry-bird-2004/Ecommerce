@@ -1,8 +1,15 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import './ListProduct.css';
 import { ImCross } from 'react-icons/im';
 import { FiEdit2 } from 'react-icons/fi';
 import { adminFetch, apiUrl } from '../../api';
+import {
+  EXPIRY_ALERT_DAYS,
+  getProductStock,
+  hasExpiryAlert,
+  LOW_STOCK_THRESHOLD,
+} from '../../utils/inventory';
 
 const MAX_IMAGE_SIZE = 4 * 1024 * 1024;
 const MAX_IMAGES = 10;
@@ -16,6 +23,7 @@ const readResponse = async (response) => {
 };
 
 const ListProduct = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [allproducts, setAllProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -24,6 +32,11 @@ const ListProduct = () => {
   const [editImageFiles, setEditImageFiles] = useState([]);
   const [editImagePreviewUrls, setEditImagePreviewUrls] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [vendors, setVendors] = useState([]);
+  const [searchText, setSearchText] = useState(() => searchParams.get('search') || '');
+  const [categoryFilter, setCategoryFilter] = useState(() => searchParams.get('category') || '');
+  const [vendorFilter, setVendorFilter] = useState(() => searchParams.get('vendor') || '');
+  const [inventoryFilter, setInventoryFilter] = useState(() => searchParams.get('inventory') || '');
   const [success, setSuccess] = useState('');
 
   useEffect(() => {
@@ -36,12 +49,12 @@ const ListProduct = () => {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(apiUrl('/allproducts'));
-      const products = await readResponse(response);
-      if (!Array.isArray(products)) {
+      const response = await adminFetch('/admin/products');
+      const data = await readResponse(response);
+      if (!Array.isArray(data.products)) {
         throw new Error('Products response was not a list');
       }
-      setAllProducts(products);
+      setAllProducts(data.products);
     } catch (requestError) {
       console.error('Error fetching products:', requestError);
       setError(requestError.message || 'Could not load products');
@@ -62,11 +75,24 @@ const ListProduct = () => {
         console.error('Error fetching categories:', requestError);
         setError(requestError.message || 'Could not load categories');
       });
+    adminFetch('/vendors')
+      .then(readResponse)
+      .then((data) => {
+        if (!Array.isArray(data.vendors)) throw new Error('Vendors response was not a list');
+        setVendors(data.vendors);
+      })
+      .catch((requestError) => {
+        console.error('Error fetching vendors:', requestError);
+        setError(requestError.message || 'Could not load vendors');
+      });
   }, []);
 
   const removeProduct = async (id) => {
     if (!window.confirm('Remove this product?')) return;
 
+    setSaving(true);
+    setError('');
+    setSuccess('');
     try {
       const response = await adminFetch('/removeproduct', {
         method: 'POST',
@@ -79,6 +105,8 @@ const ListProduct = () => {
     } catch (requestError) {
       console.error('Error removing product:', requestError);
       setError(requestError.message || 'Could not remove product');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -128,9 +156,13 @@ const ListProduct = () => {
           images,
           category: editingProduct.category,
           subcategory: editingProduct.subcategory || '',
+          vendorId: editingProduct.vendorId || '',
+          vendorCost: editingProduct.vendorCost === '' ? null : Number(editingProduct.vendorCost),
+          expiryDate: editingProduct.expiryDate || '',
           new_price: editingProduct.new_price,
           old_price: editingProduct.old_price,
           description: editingProduct.description || '',
+          available: editingProduct.available !== false,
           stock: Number(editingProduct.stock || 0),
           variants: (editingProduct.variants || []).map((variant) => ({
             label: variant.label,
@@ -177,6 +209,10 @@ const ListProduct = () => {
   const updateEditField = (event) => {
     const { name, value } = event.target;
     setEditingProduct((product) => {
+      if (name === 'available') {
+        return { ...product, available: value === 'true' };
+      }
+
       if (name === 'discountPercent') {
         const regularPrice = Number(product.old_price);
         const percent = Number(value);
@@ -249,19 +285,108 @@ const ListProduct = () => {
     const category = categories.find((item) => item.slug === categorySlug);
     return category?.subcategories.find((item) => item.slug === subcategorySlug)?.name || subcategorySlug;
   };
+  const vendorName = (vendorId) => vendors.find((vendor) => vendor.id === String(vendorId || ''))?.name || 'Unassigned';
+  const searchQuery = searchText.trim().toLowerCase();
+  const filteredProducts = allproducts.filter((product) => {
+    const matchesSearch = product.name.toLowerCase().includes(searchQuery) ||
+      String(product.id).includes(searchQuery);
+    const matchesCategory = !categoryFilter || product.category === categoryFilter;
+    const matchesVendor = !vendorFilter ||
+      (vendorFilter === 'unassigned'
+        ? !product.vendorId
+        : String(product.vendorId || '') === vendorFilter);
+    const stock = getProductStock(product);
+    const matchesInventory = !inventoryFilter ||
+      (inventoryFilter === 'active' && product.available !== false) ||
+      (inventoryFilter === 'hidden' && product.available === false) ||
+      (inventoryFilter === 'low-stock' && product.available !== false &&
+        stock !== null && stock > 0 && stock <= LOW_STOCK_THRESHOLD) ||
+      (inventoryFilter === 'out-of-stock' && product.available !== false && stock === 0) ||
+      (inventoryFilter === 'expiring' && product.available !== false && hasExpiryAlert(product));
+    return matchesSearch && matchesCategory && matchesVendor && matchesInventory;
+  });
 
   return (
     <div className="list-product">
-      <h1>All Product List</h1>
+      <header className="listproduct-heading">
+        <div>
+          <h1>Products</h1>
+          <p>Search, filter, and update your product catalog.</p>
+        </div>
+        <div className="listproduct-heading-actions">
+          <span>{filteredProducts.length} of {allproducts.length} products</span>
+          <button type="button" onClick={fetchInfo} disabled={loading}>
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
+      </header>
       {error && <p className="listproduct-error" role="alert">{error}</p>}
       {success && <p className="listproduct-success" role="status">{success}</p>}
+      <div className="listproduct-filters">
+        <label>
+          Search products
+          <input
+            type="search"
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            placeholder="Search by product name or ID"
+          />
+        </label>
+        <label>
+          Category
+          <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+            <option value="">All categories</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.slug}>{category.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Vendor
+          <select value={vendorFilter} onChange={(event) => setVendorFilter(event.target.value)}>
+            <option value="">All vendors</option>
+            <option value="unassigned">Unassigned</option>
+            {vendors.map((vendor) => (
+              <option key={vendor.id} value={vendor.id}>{vendor.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Inventory
+          <select value={inventoryFilter} onChange={(event) => setInventoryFilter(event.target.value)}>
+            <option value="">All inventory</option>
+            <option value="active">Active products</option>
+            <option value="low-stock">Low stock (1–{LOW_STOCK_THRESHOLD})</option>
+            <option value="out-of-stock">Out of stock</option>
+            <option value="expiring">Expired or expiring in {EXPIRY_ALERT_DAYS} days</option>
+            <option value="hidden">Hidden from store</option>
+          </select>
+        </label>
+        {(searchText || categoryFilter || vendorFilter || inventoryFilter) && (
+          <button
+            type="button"
+            className="listproduct-clear-filters"
+            onClick={() => {
+              setSearchText('');
+              setCategoryFilter('');
+              setVendorFilter('');
+              setInventoryFilter('');
+              setSearchParams({});
+            }}
+          >
+            Clear filters
+          </button>
+        )}
+      </div>
       <div className="listproduct-format-main">
         <p>Product</p>
         <p>Title</p>
-        <p>Regular price</p>
-        <p>Sale price</p>
-        <p>Discount</p>
+        <p>Vendor price</p>
+        <p>Market price</p>
+        <p>Selling price</p>
         <p>Category</p>
+        <p>Vendor</p>
+        <p>Expiry</p>
         <p>Actions</p>
       </div>
       <div className="listproduct-allproduct">
@@ -270,25 +395,51 @@ const ListProduct = () => {
           <p className="listproduct-message">Loading products…</p>
         ) : allproducts.length === 0 ? (
           <p className="listproduct-message">No products yet. Add one to see it here.</p>
-        ) : allproducts.map((product) => (
+        ) : filteredProducts.length === 0 ? (
+          <p className="listproduct-message">No products match these filters. Try changing or clearing them.</p>
+        ) : filteredProducts.map((product) => (
           <div key={product.id} className="listproduct-format-main listproduct-format">
             <img src={product.image} alt={product.name} className="listproduct-icon" />
-            <p data-label="Product name">{product.name}</p>
-            <p data-label="Regular price">PKR {product.old_price}</p>
-            <p data-label="Sale price">PKR {product.new_price}</p>
-            <p data-label="Product discount">
-              {Number(product.old_price) > Number(product.new_price) && Number(product.old_price) > 0
-                ? `${Math.round((Number(product.old_price) - Number(product.new_price)) / Number(product.old_price) * 10000) / 100}% off`
-                : '—'}
+            <p data-label="Product name">
+              {product.name}
+              <span className="listproduct-id">ID: {product.id}</span>
+              <span className={`listproduct-availability ${product.available === false ? 'hidden' : getProductStock(product) === null ? '' : getProductStock(product) === 0 ? 'out-of-stock' : getProductStock(product) <= LOW_STOCK_THRESHOLD ? 'low-stock' : ''}`}>
+                {product.available === false
+                  ? 'Hidden from store'
+                  : getProductStock(product) === null
+                    ? 'Stock not tracked'
+                    : getProductStock(product) === 0
+                    ? 'Out of stock'
+                    : getProductStock(product) <= LOW_STOCK_THRESHOLD
+                      ? 'Low stock'
+                      : 'Active'}
+              </span>
+              <span className="listproduct-id">
+                Stock: {getProductStock(product) === null ? 'not tracked' : getProductStock(product)}
+                {product.variants?.length ? ` across ${product.variants.length} options` : ''}
+              </span>
+            </p>
+            <p data-label="Vendor price">{product.vendorCost == null ? '—' : `PKR ${product.vendorCost}`}</p>
+            <p data-label="Market price">PKR {product.old_price}</p>
+            <p data-label="Selling price">
+              PKR {product.new_price}
+              {product.vendorCost != null && (
+                <span className="listproduct-profit">
+                  Gross profit: PKR {(Number(product.new_price) - Number(product.vendorCost)).toFixed(2)}
+                </span>
+              )}
             </p>
             <p data-label="Category">
               {categoryName(product.category)}
               {product.subcategory && ` / ${subcategoryName(product.category, product.subcategory)}`}
             </p>
+            <p data-label="Vendor">{vendorName(product.vendorId)}</p>
+            <p data-label="Expiry">{product.expiryDate || '—'}</p>
             <div className="listproduct-actions">
               <button
                 type="button"
                 className="listproduct-edit"
+                disabled={saving}
                 onClick={() => {
                   setSuccess('');
                   setEditImageFiles([]);
@@ -312,6 +463,7 @@ const ListProduct = () => {
               <button
                 type="button"
                 className="listproduct-remove"
+                disabled={saving}
                 onClick={() => removeProduct(product.id)}
                 aria-label={`Remove ${product.name}`}
               >
@@ -403,6 +555,29 @@ const ListProduct = () => {
                 ))}
               </select>
             </label>
+            <label>
+              Vendor
+              <select name="vendorId" value={editingProduct.vendorId || ''} onChange={updateEditField}>
+                <option value="">No vendor assigned</option>
+                {vendors.map((vendor) => (
+                  <option key={vendor.id} value={vendor.id}>{vendor.name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Store visibility
+              <select
+                name="available"
+                value={editingProduct.available === false ? 'false' : 'true'}
+                onChange={updateEditField}
+              >
+                <option value="true">Visible in store</option>
+                <option value="false">Hidden from store</option>
+              </select>
+              <span className="listproduct-edit-help">
+                Hidden products stay in admin and cannot be purchased.
+              </span>
+            </label>
             {editCategory?.subcategories?.length > 0 && (
               <label>
                 Subcategory
@@ -416,16 +591,36 @@ const ListProduct = () => {
             )}
             <div className="listproduct-edit-prices">
               <label>
-                Regular price (compare-at)
+                Market price
                 <input name="old_price" type="number" min="0" step="0.01" value={editingProduct.old_price} onChange={updateEditField} required />
               </label>
               <label>
-                Sale price (before order-wide discount)
+                Your selling price
                 <input name="new_price" type="number" min="0" step="0.01" value={editingProduct.new_price} onChange={updateEditField} required />
               </label>
             </div>
             <label>
-              Product discount (%)
+              Vendor price / cost
+              <input
+                name="vendorCost"
+                type="number"
+                min="0"
+                step="0.01"
+                value={editingProduct.vendorCost ?? ''}
+                onChange={updateEditField}
+              />
+            </label>
+            <label>
+              Expiry date (optional)
+              <input
+                name="expiryDate"
+                type="date"
+                value={editingProduct.expiryDate || ''}
+                onChange={updateEditField}
+              />
+            </label>
+            <label>
+              Discount from market price (%)
               <input
                 name="discountPercent"
                 type="number"
@@ -437,7 +632,7 @@ const ListProduct = () => {
                 disabled={!editingProduct.old_price}
               />
               <span className="listproduct-edit-help">
-                Enter a regular price first, or set a sale price directly.
+                Enter a market price first, or set a selling price directly.
               </span>
             </label>
             <label>

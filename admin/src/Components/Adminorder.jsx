@@ -6,6 +6,8 @@ import { adminFetch } from "../api";
 const Adminorder = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState('');
+  const [pageSuccess, setPageSuccess] = useState('');
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [statusUpdating, setStatusUpdating] = useState({});
@@ -24,6 +26,7 @@ const Adminorder = () => {
   const fetchOrders = async () => {
     try {
       setLoading(true);
+      setPageError('');
       const response = await adminFetch("/allorders");
       const data = await response.json();
       const fetchedOrders = Array.isArray(data) ? data : data.orders;
@@ -33,7 +36,7 @@ const Adminorder = () => {
       setOrders(fetchedOrders);
     } catch (err) {
       console.error("Error fetching orders:", err);
-      alert("Failed to load orders: " + err.message);
+      setPageError(`Failed to load orders: ${err.message}`);
     } finally {
       setLoading(false);
     }
@@ -46,6 +49,8 @@ const Adminorder = () => {
   // Update order status
   const updateStatus = async (orderId, newStatus) => {
     try {
+      setPageError('');
+      setPageSuccess('');
       setStatusUpdating(prev => ({ ...prev, [orderId]: true }));
 
       const response = await adminFetch(`/admin/update-order-status/${orderId}`, {
@@ -68,9 +73,10 @@ const Adminorder = () => {
       if (selectedOrder?._id === orderId) {
         setSelectedOrder(prev => ({ ...prev, status: updatedStatus }));
       }
+      setPageSuccess(`Order status changed to ${updatedStatus}.`);
     } catch (err) {
       console.error("Error updating order status:", err);
-      alert("Error updating order status: " + err.message);
+      setPageError(`Could not update order status: ${err.message}`);
     } finally {
       setStatusUpdating(prev => ({ ...prev, [orderId]: false }));
     }
@@ -101,7 +107,7 @@ const Adminorder = () => {
       setShowOrderModal(true);
     } catch (err) {
       console.error("Error fetching order details:", err);
-      alert("Failed to load order details: " + err.message);
+      setPageError(`Could not load order details: ${err.message}`);
     }
   };
 
@@ -197,7 +203,9 @@ const Adminorder = () => {
 
   // Format date
   const formatDate = (dateString) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
+    const date = new Date(dateString);
+    if (Number.isNaN(date.getTime())) return 'Date unavailable';
+    return date.toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -224,10 +232,12 @@ const Adminorder = () => {
           <h2>Order Management</h2>
           <p className="subtitle">Manage and track customer orders</p>
         </div>
-        <button onClick={fetchOrders} className="btn-refresh">
-           Refresh Orders
+        <button onClick={fetchOrders} className="btn-refresh" disabled={loading}>
+           {loading ? 'Loading…' : 'Refresh Orders'}
         </button>
       </div>
+      {pageError && <p className="admin-page-message error" role="alert">{pageError}</p>}
+      {pageSuccess && <p className="admin-page-message success" role="status">{pageSuccess}</p>}
 
       {/* Stats Cards */}
       <div className="stats-cards">

@@ -1,6 +1,13 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { encodeCartKey, normalizeProductOptions, parseCartKey } = require('./catalog-utils');
+const {
+  encodeCartKey,
+  isValidProductExpiryDate,
+  normalizeProductName,
+  normalizeProductOptions,
+  normalizeProductVendorCost,
+  parseCartKey,
+} = require('./catalog-utils');
 
 test('cart keys encode and parse flexible option labels', () => {
   const key = encodeCartKey(42, '128 GB_blue');
@@ -43,4 +50,27 @@ test('rejects duplicate variants, invalid stock and incomplete specifications', 
     variants: [],
     specifications: [{ name: 'Brand', value: '' }],
   }), /specification/);
+});
+
+test('normalizes optional vendor cost and preserves existing cost when omitted', () => {
+  assert.deepEqual(normalizeProductVendorCost('12.50'), { value: 12.5, valid: true });
+  assert.deepEqual(normalizeProductVendorCost(''), { value: null, valid: true });
+  assert.deepEqual(normalizeProductVendorCost(undefined, 8), { value: 8, valid: true });
+  assert.equal(normalizeProductVendorCost(-1).valid, false);
+  assert.equal(normalizeProductVendorCost('not a price').valid, false);
+});
+
+test('accepts empty or real calendar expiry dates and rejects invalid dates', () => {
+  assert.equal(isValidProductExpiryDate(''), true);
+  assert.equal(isValidProductExpiryDate('2028-02-29'), true);
+  assert.equal(isValidProductExpiryDate('2027-02-29'), false);
+  assert.equal(isValidProductExpiryDate('2026-13-01'), false);
+  assert.equal(isValidProductExpiryDate('18-12-2026'), false);
+});
+
+test('normalizes product names for reliable duplicate matching', () => {
+  assert.equal(normalizeProductName('  Blue   Shirt '), 'blue shirt');
+  assert.equal(normalizeProductName('ＡＢＣ'), 'abc');
+  assert.equal(normalizeProductName(''), '');
+  assert.equal(normalizeProductName(null), '');
 });

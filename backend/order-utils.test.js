@@ -62,6 +62,14 @@ test('rejects deleted products and insufficient size stock', () => {
   assert.throws(() => buildOrderSnapshot({ '8_M': 4 }, products), /Not enough stock/);
 });
 
+test('rejects products hidden from the store even when already in a cart', () => {
+  const hiddenProduct = { ...products[3], available: false };
+  assert.throws(
+    () => buildOrderSnapshot({ '11_default': 1 }, [hiddenProduct]),
+    /no longer available/
+  );
+});
+
 test('builds order snapshots for arbitrary variants and products without variants', () => {
   const result = buildOrderSnapshot({
     '9_128%20GB_blue': 1,

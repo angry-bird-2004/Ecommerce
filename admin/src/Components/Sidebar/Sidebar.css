@@ -30,6 +30,12 @@
     border-color: #dce2ed;
     background: #eef2f8;
 }
+.sidebar a.active .Sidebar-item {
+    border-color: #c7d2fe;
+    background: #eef2ff;
+    color: #3157c8;
+    font-weight: 600;
+}
 .Sidebar-item img {
     width: 24px;
     height: 24px;
