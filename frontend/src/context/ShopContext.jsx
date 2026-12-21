@@ -3,7 +3,6 @@ import { apiUrl } from '../api';
 import {
   calculateCartPricing,
   decreaseCartItem,
-  getCartAmount,
   getCartItemCount,
   makeCartKey,
   normalizeCart,
@@ -31,7 +30,7 @@ const getDefaultCart = () => {
 };
 
 const ShopContextProvider = (props) => {
-  const [all_product, setAll_Product] = useState([]);
+  const [allProducts, setAllProducts] = useState([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [productsError, setProductsError] = useState('');
   const [categories, setCategories] = useState([]);
@@ -65,18 +64,18 @@ const ShopContextProvider = (props) => {
       }
 
       if (data.length === 0) {
-        setAll_Product([]);
+        setAllProducts([]);
         return;
       }
 
-      setAll_Product(data);
+      setAllProducts(data);
     } catch (error) {
       const timedOut = error.name === 'AbortError';
       if (!timedOut) {
         console.error('Error fetching products:', error);
       }
 
-      setAll_Product([]);
+      setAllProducts([]);
       setProductsError(
         timedOut
           ? 'The product server did not respond in time. Check the database connection and retry.'
@@ -175,7 +174,7 @@ const ShopContextProvider = (props) => {
     cartRevision.current += 1;
     const option = variant || 'default';
     const cartKey = makeCartKey(itemId, option);
-    const product = all_product.find((entry) => entry.id === Number(itemId));
+    const product = allProducts.find((entry) => entry.id === Number(itemId));
     if (product?.purchase_mode === 'inquiry') {
       throw new Error('Contact us about this product before adding it to your cart');
     }
@@ -222,7 +221,7 @@ const ShopContextProvider = (props) => {
       newCart[cartKey] = (newCart[cartKey] || 0) + 1;
       return newCart;
     });
-  }, [all_product, cartItems]);
+  }, [allProducts, cartItems]);
 
   const removeFromToCart = useCallback(async (itemId, variant = 'default') => {
     cartRevision.current += 1;
@@ -308,27 +307,17 @@ const ShopContextProvider = (props) => {
     localStorage.setItem('cartItems', JSON.stringify(normalized));
   }, [cartItems]);
 
-  const getTotalCartAmount = useCallback(() => {
-    return getCartAmount(cartItems, all_product);
-  }, [all_product, cartItems]);
-
   const getCartPricing = useCallback(() => (
-    calculateCartPricing(cartItems, all_product, storeSettings)
-  ), [all_product, cartItems, storeSettings]);
+    calculateCartPricing(cartItems, allProducts, storeSettings)
+  ), [allProducts, cartItems, storeSettings]);
 
   const getTotalCartItems = useCallback(() => {
     return getCartItemCount(normalizeCart(cartItems));
   }, [cartItems]);
 
-  const debugCart = useCallback(() => {
-    console.log('Current Cart Structure:', cartItems);
-    console.log('All Products:', all_product);
-  }, [all_product, cartItems]);
-
   const contextValue = useMemo(
     () => ({
-      all_products: all_product,
-      all_product,
+      all_products: allProducts,
       productsLoading,
       productsError,
       loadProducts,
@@ -346,12 +335,10 @@ const ShopContextProvider = (props) => {
       deleteFromCart,
       clearCart,
       syncCart,
-      getTotalCartAmount,
       getCartPricing,
       getTotalCartItems,
-      debugCart,
     }),
-    [addToCart, all_product, cartItems, categories, categoriesError, categoriesLoading, clearCart, debugCart, deleteFromCart, getCartPricing, getTotalCartAmount, getTotalCartItems, loadCategories, loadProducts, loadStoreSettings, productsError, productsLoading, removeFromToCart, storeSettings, storeSettingsError, storeSettingsLoading, syncCart]
+    [addToCart, allProducts, cartItems, categories, categoriesError, categoriesLoading, clearCart, deleteFromCart, getCartPricing, getTotalCartItems, loadCategories, loadProducts, loadStoreSettings, productsError, productsLoading, removeFromToCart, storeSettings, storeSettingsError, storeSettingsLoading, syncCart]
   );
 
   return <ShopContext.Provider value={contextValue}>{props.children}</ShopContext.Provider>;

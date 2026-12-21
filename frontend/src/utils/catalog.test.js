@@ -1,4 +1,9 @@
-import { filterAndSortProducts, getProductOptions, getVisibleProducts } from './catalog';
+import {
+  buildProductCategories,
+  filterAndSortProducts,
+  getProductOptions,
+  getVisibleProducts,
+} from './catalog';
 
 const products = [
   { id: 1, name: 'Linen Shirt', category: 'men', subcategory: 'shirts', new_price: 1500, sizes: [{ size: 'M', stock: 3 }] },
@@ -80,4 +85,27 @@ test('supports arbitrary option labels and searches product specifications', () 
     ...defaultFilters,
     option: '256 GB / Black',
   })).toEqual([]);
+});
+
+test('builds one sorted category tree from managed categories and products', () => {
+  const categories = buildProductCategories(
+    [{ slug: 'clothing', name: 'Clothing', subcategories: [{ slug: 'tops', name: 'Tops' }] }],
+    [
+      { category: 'clothing', subcategory: 'tops' },
+      { category: 'home-decor', subcategory: 'candles' },
+    ]
+  );
+
+  expect(categories).toEqual([
+    {
+      slug: 'clothing',
+      name: 'Clothing',
+      subcategories: [{ slug: 'tops', name: 'Tops' }],
+    },
+    {
+      slug: 'home-decor',
+      name: 'Home Decor',
+      subcategories: [{ slug: 'candles', name: 'Candles' }],
+    },
+  ]);
 });

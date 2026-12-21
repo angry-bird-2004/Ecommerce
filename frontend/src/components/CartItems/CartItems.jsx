@@ -8,7 +8,7 @@ import { getCartItemsWithDetails } from '../../utils/cart';
 
 const CartItems = () => {
   const {
-    all_products: all_product,
+    all_products: allProducts,
     cartItems,
     productsError,
     productsLoading,
@@ -24,12 +24,17 @@ const CartItems = () => {
   const navigate = useNavigate();
   const [updatingCartKey, setUpdatingCartKey] = React.useState('');
 
-  const cartItemsWithDetails = getCartItemsWithDetails(cartItems, all_product);
+  const cartItemsWithDetails = getCartItemsWithDetails(cartItems, allProducts);
   const hasUnavailableItems = cartItemsWithDetails.some((item) => item.unavailable);
+  const itemCount = cartItemsWithDetails.reduce((total, item) => total + item.quantity, 0);
   const pricing = getCartPricing();
 
   return (
     <div className='cartitems'>
+      <header className="cart-page-heading">
+        <p>YOUR BAG / CHECKOUT</p>
+        <h1>Your shopping cart <span>({itemCount} {itemCount === 1 ? 'item' : 'items'})</span></h1>
+      </header>
       {productsLoading ? (
         <div className="cart-loading" aria-label="Loading cart">
           <div className="cart-skeleton" />
@@ -38,6 +43,8 @@ const CartItems = () => {
         </div>
       ) : (
       <>
+      <div className="cart-page-layout">
+      <div className="cart-lines">
       {productsError && (
         <div className="cart-empty" role="status">
           <p>{productsError}</p>
@@ -169,6 +176,7 @@ const CartItems = () => {
         </>
       )}
       
+      </div>
       <div className="cartitem-down">
         <div className="cartitem-total">
           <h1>Order Total</h1>
@@ -230,6 +238,7 @@ const CartItems = () => {
             Proceed To Checkout
           </button>
         </div>
+      </div>
       </div>
       </>
       )}

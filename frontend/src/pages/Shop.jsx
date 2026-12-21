@@ -1,13 +1,13 @@
-import React, { useContext, useMemo, useState } from 'react';
+import React, { useContext, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FiArrowRight, FiArrowUpRight } from 'react-icons/fi';
+import { FiArrowRight, FiArrowUpRight, FiHeart, FiLock, FiMessageCircle } from 'react-icons/fi';
 import { ShopContext } from '../context/ShopContext';
 import Item from '../Items/item';
 import './Css/shopcategories.css';
 
 const Shop = () => {
   const {
-    all_product: products,
+    all_products: products,
     productsLoading,
     categories,
     categoriesLoading,
@@ -15,52 +15,54 @@ const Shop = () => {
     loadCategories,
   } = useContext(ShopContext);
   const navigate = useNavigate();
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [selectedSubcategory, setSelectedSubcategory] = useState('');
-  const activeCategory = categories.find((category) => category.slug === selectedCategory);
+  const uniqueCategories = useMemo(
+    () => [...new Map(categories.map((category) => [category.slug, category])).values()],
+    [categories]
+  );
   const visibleProducts = useMemo(
     () => products.filter((product) => product.available !== false),
     [products]
   );
   const featuredProducts = useMemo(() => visibleProducts.slice(0, 4), [visibleProducts]);
   const heroProduct = visibleProducts[0];
-  const categoryCards = useMemo(() => categories.map((category) => {
-    const categoryProducts = visibleProducts.filter((product) => product.category === category.slug);
-    return {
-      ...category,
-      count: categoryProducts.length,
-      image: categoryProducts[0]?.image,
-    };
-  }), [categories, visibleProducts]);
+  const categoryCards = useMemo(() => {
+    const categoryProducts = new Map();
+    visibleProducts.forEach((product) => {
+      if (!product.category) return;
+      const current = categoryProducts.get(product.category);
+      categoryProducts.set(product.category, {
+        count: (current?.count || 0) + 1,
+        image: current?.image || product.image,
+      });
+    });
 
-  const browseCategory = (categorySlug, subcategorySlug = '') => {
-    const params = new URLSearchParams();
-    if (categorySlug) params.set('category', categorySlug);
-    if (subcategorySlug) params.set('subcategory', subcategorySlug);
-    const query = params.toString();
-    navigate(`/shop${query ? `?${query}` : ''}`);
-  };
-
-  const browseSelection = () => browseCategory(selectedCategory, selectedSubcategory);
+    return uniqueCategories
+      .map((category) => ({
+        ...category,
+        count: categoryProducts.get(category.slug)?.count || 0,
+        image: categoryProducts.get(category.slug)?.image,
+      }))
+      .filter((category) => productsLoading || category.count > 0);
+  }, [productsLoading, uniqueCategories, visibleProducts]);
 
   return (
     <main className="home-page">
       <section className="home-hero" aria-labelledby="home-hero-title">
         <div className="home-hero-copy">
-          <p className="home-eyebrow">THE EVERYDAY EDIT</p>
-          <h1 id="home-hero-title">Good finds.<br />Better everyday.</h1>
+          <p className="home-eyebrow">MATRIX / THE CONSIDERED EDIT</p>
+          <h1 id="home-hero-title">Find your next<br /><span className="home-hero-title-accent">favorite thing.</span></h1>
           <p className="home-hero-description">
-            Thoughtful picks for your wardrobe, your home, and everything in between.
+            A thoughtful mix of pieces for your style, your space, and the everyday in between.
           </p>
           <div className="home-hero-actions">
             <Link to="/shop" className="home-primary-link">
-              Explore the collection <FiArrowRight aria-hidden="true" />
+              Discover the collection <FiArrowRight aria-hidden="true" />
             </Link>
-            <a href="#home-categories" className="home-text-link">Browse categories</a>
+            <a href="#home-categories" className="home-text-link">Explore the edits</a>
           </div>
           <div className="home-hero-note">
             <span className="home-hero-note-mark" aria-hidden="true">✳</span>
-            <span>Curated for real life, made to be yours.</span>
+            <span>Good design. A little more personality.</span>
           </div>
         </div>
         <Link
@@ -75,7 +77,7 @@ const Shop = () => {
               <span>Matrix</span>
             </div>
           )}
-          <span className="home-hero-stamp">A LITTLE<br />SOMETHING<br />SPECIAL</span>
+          <span className="home-hero-stamp">A LITTLE<br />MORE<br />YOU</span>
           {heroProduct && (
             <span className="home-hero-product">
               <span>Featured find</span>
@@ -87,11 +89,11 @@ const Shop = () => {
       </section>
 
       <div className="home-benefits" aria-label="Shopping benefits">
-        <span>Thoughtfully picked</span>
+        <span><FiHeart aria-hidden="true" /> Thoughtfully picked</span>
         <i aria-hidden="true" />
-        <span>Easy, secure checkout</span>
+        <span><FiLock aria-hidden="true" /> Secure checkout</span>
         <i aria-hidden="true" />
-        <span>Here to help, always</span>
+        <span><FiMessageCircle aria-hidden="true" /> Here to help, always</span>
       </div>
 
       <section className="home-categories" id="home-categories" aria-labelledby="home-categories-title">
@@ -100,7 +102,7 @@ const Shop = () => {
             <p className="home-eyebrow">FIND YOUR NEXT FAVORITE</p>
             <h2 id="home-categories-title">Shop by category</h2>
           </div>
-          {categories.length > 0 && (
+          {categoryCards.length > 0 && (
             <Link to="/shop" className="home-view-all">View everything <FiArrowRight aria-hidden="true" /></Link>
           )}
         </div>
@@ -158,6 +160,7 @@ const Shop = () => {
                 id={product.id}
                 name={product.name}
                 image={product.image}
+                modelUrl={product.modelUrl}
                 new_price={product.new_price}
                 old_price={product.old_price}
               />
@@ -171,45 +174,6 @@ const Shop = () => {
         )}
       </section>
 
-      {!categoriesLoading && categories.length > 0 && (
-        <section className="home-browse-panel" aria-label="Browse category">
-          <div>
-            <p className="home-eyebrow">LOOKING FOR SOMETHING SPECIFIC?</p>
-            <h2>Start with a category.</h2>
-          </div>
-          <div className="home-category-picker">
-            <label>
-              <span>Category</span>
-              <select
-                value={selectedCategory}
-                onChange={(event) => {
-                  setSelectedCategory(event.target.value);
-                  setSelectedSubcategory('');
-                }}
-              >
-                <option value="">Choose a category</option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.slug}>{category.name}</option>
-                ))}
-              </select>
-            </label>
-            {activeCategory?.subcategories?.length > 0 && (
-              <label>
-                <span>Subcategory</span>
-                <select value={selectedSubcategory} onChange={(event) => setSelectedSubcategory(event.target.value)}>
-                  <option value="">All {activeCategory.name}</option>
-                  {activeCategory.subcategories.map((subcategory) => (
-                    <option key={subcategory.id} value={subcategory.slug}>{subcategory.name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <button type="button" onClick={browseSelection} disabled={!selectedCategory}>
-              Browse products <FiArrowRight aria-hidden="true" />
-            </button>
-          </div>
-        </section>
-      )}
     </main>
   );
 };

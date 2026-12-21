@@ -20,10 +20,36 @@ const ProdutDisplay = (props) => {
         : [product.image];
     const primaryImage = images[0] || product.image;
     const [activeImage, setActiveImage] = useState(primaryImage);
+    const [showModel, setShowModel] = useState(Boolean(product.modelUrl));
+    const [modelViewerReady, setModelViewerReady] = useState(false);
+    const [modelLoadError, setModelLoadError] = useState(false);
 
     useEffect(() => {
         setActiveImage(primaryImage);
-    }, [product.id, primaryImage]);
+        setShowModel(Boolean(product.modelUrl));
+        setModelLoadError(false);
+    }, [product.id, primaryImage, product.modelUrl]);
+
+    useEffect(() => {
+        let active = true;
+        setModelViewerReady(false);
+
+        if (product.modelUrl) {
+            import('@google/model-viewer')
+                .then(() => {
+                    if (active) setModelViewerReady(true);
+                })
+                .catch((error) => {
+                    console.error('Could not load the 3D product viewer:', error);
+                    if (active) {
+                        setModelLoadError(true);
+                        setShowModel(false);
+                    }
+                });
+        }
+
+        return () => { active = false; };
+    }, [product.modelUrl]);
 
     useEffect(() => {
         setSelectedOption(hasSelectableOptions
@@ -63,7 +89,10 @@ const ProdutDisplay = (props) => {
                             type="button"
                             key={`${image}-${index}`}
                             className={activeImage === image ? 'active' : ''}
-                            onClick={() => setActiveImage(image)}
+                            onClick={() => {
+                                setActiveImage(image);
+                                setShowModel(false);
+                            }}
                             aria-label={`Show product picture ${index + 1}`}
                             aria-pressed={activeImage === image}
                         >
@@ -72,7 +101,49 @@ const ProdutDisplay = (props) => {
                     ))}
                 </div>
                 <div className="ProdutDisplay-img">
-                    <img loading="eager" fetchPriority="high" className='ProdutDisplay-main-img' src={activeImage} alt={product.name} />
+                    {product.modelUrl && modelViewerReady && !modelLoadError && (
+                        <div className="product-view-controls" role="group" aria-label="Product view">
+                            <button
+                                type="button"
+                                onClick={() => setShowModel(false)}
+                                aria-pressed={!showModel}
+                            >
+                                Photos
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setShowModel(true)}
+                                aria-pressed={showModel}
+                            >
+                                3D view
+                            </button>
+                        </div>
+                    )}
+                    {showModel && product.modelUrl && modelViewerReady && !modelLoadError ? (
+                        <model-viewer
+                            className="ProdutDisplay-model-viewer"
+                            src={product.modelUrl}
+                            alt={`${product.name} 3D model`}
+                            camera-controls
+                            touch-action="pan-y"
+                            shadow-intensity="1"
+                            exposure="1"
+                            onError={() => {
+                                setModelLoadError(true);
+                                setShowModel(false);
+                            }}
+                        />
+                    ) : (
+                        <img loading="eager" fetchPriority="high" className='ProdutDisplay-main-img' src={activeImage} alt={product.name} />
+                    )}
+                    {modelLoadError && (
+                        <p className="product-model-error" role="status">
+                            The 3D model could not be loaded. Showing product photos instead.
+                        </p>
+                    )}
+                    {showModel && product.modelUrl && !modelViewerReady && !modelLoadError && (
+                        <p className="product-model-error" role="status">Loading 3D viewer…</p>
+                    )}
                 </div>
             </div>
             <div className="ProdutDisplay-right">

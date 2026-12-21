@@ -1,5 +1,55 @@
 export const DEFAULT_SIZES = ['S', 'M', 'L', 'XL', 'XXL'];
 
+export const formatTaxonomyLabel = (value) => value
+  .split('-')
+  .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+  .join(' ');
+
+export const buildProductCategories = (managedCategories = [], products = []) => {
+  const categoryMap = new Map(managedCategories.map((entry) => [
+    entry.slug,
+    {
+      slug: entry.slug,
+      name: entry.name,
+      subcategories: new Map(
+        (entry.subcategories || []).map((subcategory) => [
+          subcategory.slug,
+          { slug: subcategory.slug, name: subcategory.name },
+        ])
+      ),
+    },
+  ]));
+
+  products.forEach((product) => {
+    if (!product.category) return;
+
+    if (!categoryMap.has(product.category)) {
+      categoryMap.set(product.category, {
+        slug: product.category,
+        name: product.category_name || formatTaxonomyLabel(product.category),
+        subcategories: new Map(),
+      });
+    }
+
+    if (product.subcategory) {
+      const parent = categoryMap.get(product.category);
+      if (!parent.subcategories.has(product.subcategory)) {
+        parent.subcategories.set(product.subcategory, {
+          slug: product.subcategory,
+          name: product.subcategory_name || formatTaxonomyLabel(product.subcategory),
+        });
+      }
+    }
+  });
+
+  return [...categoryMap.values()]
+    .map((entry) => ({
+      ...entry,
+      subcategories: [...entry.subcategories.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+};
+
 export const getProductOptions = (product) => {
   if (Array.isArray(product.variants) && product.variants.length) {
     return product.variants

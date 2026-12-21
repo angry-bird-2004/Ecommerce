@@ -13,6 +13,7 @@ import {
 
 const MAX_IMAGE_SIZE = 4 * 1024 * 1024;
 const MAX_IMAGES = 10;
+const MAX_MODEL_SIZE = 4 * 1024 * 1024;
 
 const readResponse = async (response) => {
   const data = await response.json();
@@ -31,6 +32,7 @@ const ListProduct = () => {
   const [editingProduct, setEditingProduct] = useState(null);
   const [editImageFiles, setEditImageFiles] = useState([]);
   const [editImagePreviewUrls, setEditImagePreviewUrls] = useState([]);
+  const [editModelFile, setEditModelFile] = useState(null);
   const [categories, setCategories] = useState([]);
   const [vendors, setVendors] = useState([]);
   const [searchText, setSearchText] = useState(() => searchParams.get('search') || '');
@@ -146,6 +148,22 @@ const ListProduct = () => {
         uploadedImageUrls.push(uploadData.image_urls[0]);
       }
 
+      let modelUrl = editingProduct.modelUrl || '';
+      if (editModelFile) {
+        const uploadForm = new FormData();
+        uploadForm.append('model', editModelFile);
+        const uploadResponse = await adminFetch('/upload-model', {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: uploadForm,
+        });
+        const uploadData = await uploadResponse.json();
+        if (!uploadResponse.ok || !uploadData.success || typeof uploadData.model_url !== 'string') {
+          throw new Error(uploadData.message || '3D model upload failed');
+        }
+        modelUrl = uploadData.model_url;
+      }
+
       const images = [...currentImages, ...uploadedImageUrls];
       const response = await adminFetch(`/updateproduct/${editingProduct.id}`, {
         method: 'PUT',
@@ -154,6 +172,7 @@ const ListProduct = () => {
           name: editingProduct.name,
           image: images[0],
           images,
+          modelUrl,
           category: editingProduct.category,
           subcategory: editingProduct.subcategory || '',
           vendorId: editingProduct.vendorId || '',
@@ -177,6 +196,7 @@ const ListProduct = () => {
       );
       setEditingProduct(null);
       setEditImageFiles([]);
+      setEditModelFile(null);
       setSuccess('Product changes saved');
     } catch (requestError) {
       console.error('Error updating product:', requestError);
@@ -270,6 +290,22 @@ const ListProduct = () => {
 
     setError('');
     setEditImageFiles((files) => [...files, ...selectedFiles]);
+  };
+
+  const editModelHandler = (event) => {
+    const selectedFile = event.target.files?.[0];
+    event.target.value = '';
+    if (!selectedFile) return;
+    if (!selectedFile.name.toLowerCase().endsWith('.glb')) {
+      setError('Choose a .glb file. Convert .gltf files to GLB first.');
+      return;
+    }
+    if (selectedFile.size > MAX_MODEL_SIZE) {
+      setError('The 3D model must be 4 MB or smaller');
+      return;
+    }
+    setError('');
+    setEditModelFile(selectedFile);
   };
 
   const removeEditImage = (index) => {
@@ -443,6 +479,7 @@ const ListProduct = () => {
                 onClick={() => {
                   setSuccess('');
                   setEditImageFiles([]);
+                  setEditModelFile(null);
                   const regularPrice = Number(product.old_price);
                   const salePrice = Number(product.new_price);
                   setEditingProduct({
@@ -535,6 +572,36 @@ const ListProduct = () => {
                   </div>
                 ))}
               </div>
+            </section>
+            <section className="listproduct-edit-options" aria-labelledby="edit-model-title">
+              <div className="listproduct-edit-section-heading">
+                <h3 id="edit-model-title">Interactive 3D model</h3>
+                <label className="listproduct-image-upload">
+                  {editModelFile ? 'Replace selected model' : 'Upload GLB model'}
+                  <input
+                    type="file"
+                    accept=".glb,model/gltf-binary,application/octet-stream"
+                    onChange={editModelHandler}
+                  />
+                </label>
+              </div>
+              <p className="listproduct-edit-help">One GLB 2.0 file, up to 4 MB. Convert .gltf files to GLB first.</p>
+              {editModelFile && <p className="listproduct-edit-help">Selected: {editModelFile.name}</p>}
+              {!editModelFile && editingProduct.modelUrl && (
+                <a href={editingProduct.modelUrl} target="_blank" rel="noreferrer">View current model file</a>
+              )}
+              {(editModelFile || editingProduct.modelUrl) && (
+                <button
+                  type="button"
+                  className="listproduct-row-remove"
+                  onClick={() => {
+                    setEditModelFile(null);
+                    setEditingProduct((product) => ({ ...product, modelUrl: '' }));
+                  }}
+                >
+                  Remove 3D model
+                </button>
+              )}
             </section>
             <label>
               Description
@@ -683,6 +750,7 @@ const ListProduct = () => {
                 onClick={() => {
                   setEditingProduct(null);
                   setEditImageFiles([]);
+                  setEditModelFile(null);
                 }}
                 disabled={saving}
               >
