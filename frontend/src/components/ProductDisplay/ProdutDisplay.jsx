@@ -173,10 +173,6 @@ const ProdutDisplay = (props) => {
                         </span>
                     )}
                 </div>
-                <div className="productdisplay_right-description">
-                    {product.description || 'Contact us for more information about this product.'}
-                </div>
-
                 {product.specifications?.length > 0 && (
                     <dl className="product-specifications">
                         {product.specifications.map((specification, index) => (

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { FiChevronDown } from "react-icons/fi";
 import "./Css/MyOrdersPage.css";
 import { apiUrl } from '../api';
 
@@ -7,6 +8,7 @@ const MyOrdersPage = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(Boolean(localStorage.getItem("auth-token")));
   const [authRequired, setAuthRequired] = useState(!localStorage.getItem("auth-token"));
+  const [expandedOrders, setExpandedOrders] = useState({});
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [cancelling, setCancelling] = useState(false);
@@ -219,7 +221,9 @@ const MyOrdersPage = () => {
         </div>
       ) : (
         <div className="orders-list">
-          {orders.map((order) => (
+          {orders.map((order) => {
+            const detailsExpanded = Boolean(expandedOrders[order._id]);
+            return (
             <div key={order._id} className="order-card">
               <div className="order-header">
                 <div className="order-info">
@@ -231,66 +235,94 @@ const MyOrdersPage = () => {
                 </span>
               </div>
 
-              <div className="order-details">
-                <div className="shipping-info">
-                  <p><strong>Delivery Address:</strong></p>
-                  <p>{order.name}, {order.phone}</p>
-                  <p>{order.address}, {order.city}</p>
-                  <p><strong>Payment Method:</strong> {order.paymentMethod}</p>
+              <div className="order-overview">
+                <div className="order-overview-total">
+                  <span>Order total</span>
+                  <strong>Rs. {order.totalPrice}</strong>
                 </div>
-                
-                <div className="order-total">
-                  {Number.isFinite(Number(order.subtotal)) && (
-                    <p><strong>Subtotal:</strong> Rs. {order.subtotal}</p>
-                  )}
-                  {Number(order.productDiscount) > 0 && (
-                    <p><strong>Product savings:</strong> − Rs. {order.productDiscount}</p>
-                  )}
-                  {Number(order.orderDiscountAmount) > 0 && (
-                    <p>
-                      <strong>Order discount ({order.orderDiscountPercent}%):</strong>
-                      {' '}− Rs. {order.orderDiscountAmount}
-                    </p>
-                  )}
-                  {Number.isFinite(Number(order.shippingFee)) && (
-                    <p><strong>Shipping:</strong> {Number(order.shippingFee) ? `Rs. ${order.shippingFee}` : 'Free'}</p>
-                  )}
-                  <p><strong>Total Amount:</strong> Rs. {order.totalPrice}</p>
-                </div>
+                <span className="order-overview-items">
+                  {order.products?.length || 0} {order.products?.length === 1 ? 'item' : 'items'}
+                </span>
+                <button
+                  type="button"
+                  className="order-details-toggle"
+                  aria-expanded={detailsExpanded}
+                  aria-controls={`order-details-${order._id}`}
+                  onClick={() => setExpandedOrders((current) => ({
+                    ...current,
+                    [order._id]: !current[order._id],
+                  }))}
+                >
+                  {detailsExpanded ? 'Hide details' : 'Show details'}
+                  <FiChevronDown aria-hidden="true" />
+                </button>
               </div>
 
-              {/* Products Section with Images */}
-              <div className="order-products">
-                <h4>Ordered Items ({order.products?.length || 0})</h4>
-                <div className="products-grid">
-                  {order.products && order.products.length > 0 ? (
-                    order.products.map((product, index) => (
-                      <div key={index} className="product-item">
-                        <div className="product-image">
-                          <img 
-                            src={product.image} 
-                            alt={product.name}
-                            onError={(e) => {
-                              e.target.src = '/assets/placeholder-image.jpg';
-                            }}
-                          />
+              <div
+                className="order-expanded-details"
+                id={`order-details-${order._id}`}
+                hidden={!detailsExpanded}
+              >
+                <div className="order-details">
+                  <div className="shipping-info">
+                    <p><strong>Delivery Address:</strong></p>
+                    <p>{order.name}, {order.phone}</p>
+                    <p>{order.address}, {order.city}</p>
+                    <p><strong>Payment Method:</strong> {order.paymentMethod}</p>
+                  </div>
+
+                  <div className="order-total">
+                    {Number.isFinite(Number(order.subtotal)) && (
+                      <p><strong>Subtotal:</strong> Rs. {order.subtotal}</p>
+                    )}
+                    {Number(order.productDiscount) > 0 && (
+                      <p><strong>Product savings:</strong> − Rs. {order.productDiscount}</p>
+                    )}
+                    {Number(order.orderDiscountAmount) > 0 && (
+                      <p>
+                        <strong>Order discount ({order.orderDiscountPercent}%):</strong>
+                        {' '}− Rs. {order.orderDiscountAmount}
+                      </p>
+                    )}
+                    {Number.isFinite(Number(order.shippingFee)) && (
+                      <p><strong>Shipping:</strong> {Number(order.shippingFee) ? `Rs. ${order.shippingFee}` : 'Free'}</p>
+                    )}
+                    <p><strong>Total Amount:</strong> Rs. {order.totalPrice}</p>
+                  </div>
+                </div>
+
+                <div className="order-products">
+                  <h4>Ordered Items ({order.products?.length || 0})</h4>
+                  <div className="products-grid">
+                    {order.products && order.products.length > 0 ? (
+                      order.products.map((product, index) => (
+                        <div key={index} className="product-item">
+                          <div className="product-image">
+                            <img
+                              src={product.image}
+                              alt={product.name}
+                              onError={(e) => {
+                                e.target.src = '/assets/placeholder-image.jpg';
+                              }}
+                            />
+                          </div>
+                          <div className="product-details">
+                            <h5 className="product-name">{product.name}</h5>
+                            {(product.variant || product.size) && (
+                              <p className="product-size">Option: {product.variant || product.size}</p>
+                            )}
+                            <p className="product-quantity">Qty: {product.quantity}</p>
+                            <p className="product-price">Rs. {product.price} each</p>
+                            <p className="product-total">
+                              Total: Rs. {product.price * product.quantity}
+                            </p>
+                          </div>
                         </div>
-                        <div className="product-details">
-                          <h5 className="product-name">{product.name}</h5>
-                          {(product.variant || product.size) && (
-                            <p className="product-size">Option: {product.variant || product.size}</p>
-                          )}
-                          <p className="product-quantity">Qty: {product.quantity}</p>
-                          <p className="product-price">Rs. {product.price} each</p>
-                          <p className="product-total">
-                            Total: Rs. {product.price * product.quantity}
-                          </p>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="no-products">No products found in this order</p>
-                  )}
+                      ))
+                    ) : (
+                      <p className="no-products">No products found in this order</p>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -306,7 +338,8 @@ const MyOrdersPage = () => {
                 </div>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
