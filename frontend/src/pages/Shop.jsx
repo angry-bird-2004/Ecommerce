@@ -1,5 +1,5 @@
 import React, { useContext, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { FiArrowRight, FiArrowUpRight, FiHeart, FiLock, FiMessageCircle } from 'react-icons/fi';
 import { ShopContext } from '../context/ShopContext';
 import Item from '../Items/item';
@@ -14,7 +14,6 @@ const Shop = () => {
     categoriesError,
     loadCategories,
   } = useContext(ShopContext);
-  const navigate = useNavigate();
   const uniqueCategories = useMemo(
     () => [...new Map(categories.map((category) => [category.slug, category])).values()],
     [categories]
