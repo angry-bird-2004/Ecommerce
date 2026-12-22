@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import './App.css';
 import Navbar from './components/navbar/navbar';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import Shop from './pages/Shop';
@@ -20,18 +19,20 @@ import './responsive.css';
 import './theme.css';
 
 function App() {
-  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
+  const [theme, setTheme] = useState(() => localStorage.getItem('storefront-theme-v2') || 'light');
   const location = useLocation();
   const isPasswordResetPage = location.pathname === '/reset-password';
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem('theme', theme);
+    localStorage.setItem('storefront-theme-v2', theme);
   }, [theme]);
+
+  const toggleTheme = () => setTheme((current) => current === 'light' ? 'dark' : 'light');
 
   return (
     <div>
-      {!isPasswordResetPage && <Navbar />}
+      {!isPasswordResetPage && <Navbar theme={theme} onThemeToggle={toggleTheme} />}
       <Routes>
         <Route path="/" element={<Shop />} />
         <Route path="/shop" element={<ProductCatalog />} />
@@ -44,7 +45,7 @@ function App() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/checkout" element={<CheckoutPage />} />
         <Route path="/myorders" element={<MyOrdersPage />} />
-        <Route path="/settings" element={<SettingsPage theme={theme} onThemeToggle={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} />} />
+        <Route path="/settings" element={<SettingsPage theme={theme} onThemeToggle={toggleTheme} />} />
         <Route path="/success" element={<SuccessPage />} />
       </Routes>
       {!isPasswordResetPage && <Footer />}

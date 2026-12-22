@@ -1,31 +1,30 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './navbar.css';
 import logo from '../Frontend_Assets/logo.png';
 import cart_icon from '../Frontend_Assets/cart_icon.png';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ShopContext } from '../../context/ShopContext';
-import { FiMenu, FiSearch, FiX } from 'react-icons/fi';
-import { filterAndSortProducts } from '../../utils/catalog';
+import { FiArrowLeft, FiArrowUpRight, FiChevronDown, FiChevronRight, FiMenu, FiMoon, FiSearch, FiSun, FiX } from 'react-icons/fi';
+import { buildProductCategories } from '../../utils/catalog';
 
-const formatTaxonomyLabel = (value) => value
-  .split('-')
-  .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-  .join(' ');
+const hasDesktopCategoryHover = () => (
+  window.matchMedia('(min-width: 961px) and (hover: hover) and (pointer: fine)').matches
+);
 
-const Navbar = () => {
+const Navbar = ({ theme, onThemeToggle }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [activeCategorySlug, setActiveCategorySlug] = useState('');
+  const [categorySearch, setCategorySearch] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
-  const [filters, setFilters] = useState(() => ({
-    search: searchParams.get('search') || '',
-    category: searchParams.get('category') || 'all',
-    subcategory: searchParams.get('subcategory') || '',
-    minPrice: searchParams.get('minPrice') || '',
-    maxPrice: searchParams.get('maxPrice') || '',
-    sortBy: searchParams.get('sortBy') || 'featured',
-  }));
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '');
   const headerRef = useRef(null);
-  const menuRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const categoryColumnsRef = useRef(null);
+  const categoryOptionRefs = useRef(new Map());
+  const categoryBackRef = useRef(null);
+  const [subcategoryPanelTop, setSubcategoryPanelTop] = useState(0);
   const {
     all_products: allProducts,
     categories: managedCategories,
@@ -37,71 +36,69 @@ const Navbar = () => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const categories = useMemo(() => {
-    const categoryMap = new Map(managedCategories.map((entry) => [
-      entry.slug,
-      {
-        slug: entry.slug,
-        name: entry.name,
-        subcategories: new Map(
-          (entry.subcategories || []).map((subcategory) => [
-            subcategory.slug,
-            { slug: subcategory.slug, name: subcategory.name },
-          ])
-        ),
-      },
-    ]));
-    allProducts.forEach((product) => {
-      if (!product.category) return;
-      if (!categoryMap.has(product.category)) {
-        categoryMap.set(product.category, {
-          slug: product.category,
-          name: product.category_name || formatTaxonomyLabel(product.category),
-          subcategories: new Map(),
-        });
-      }
-      if (product.subcategory) {
-        const parent = categoryMap.get(product.category);
-        if (!parent.subcategories.has(product.subcategory)) {
-          parent.subcategories.set(product.subcategory, {
-            slug: product.subcategory,
-            name: product.subcategory_name || formatTaxonomyLabel(product.subcategory),
-          });
-        }
-      }
-    });
-    return [...categoryMap.values()]
-      .map((entry) => ({
-        ...entry,
-        subcategories: [...entry.subcategories.values()].sort((a, b) => a.name.localeCompare(b.name)),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [allProducts, managedCategories]);
+  const categories = useMemo(
+    () => buildProductCategories(managedCategories, allProducts),
+    [allProducts, managedCategories]
+  );
 
-  const selectedCategory = categories.find((entry) => entry.slug === filters.category);
-  const matchingProducts = useMemo(() => filterAndSortProducts(allProducts, {
-    ...filters,
-    category: filters.category,
-  }), [allProducts, filters]);
+  const menuCategories = useMemo(() => {
+    if (!allProducts.length) return categories;
+    const categoriesWithProducts = new Set(
+      allProducts
+        .filter((product) => product.available !== false)
+        .map((product) => product.category)
+    );
+    return categories.filter((entry) => categoriesWithProducts.has(entry.slug));
+  }, [allProducts, categories]);
+  const filteredMenuCategories = useMemo(() => {
+    const query = categorySearch.trim().toLowerCase();
+    if (!query) return menuCategories;
+    return menuCategories.filter((entry) => (
+      `${entry.name} ${entry.slug} ${entry.subcategories.map((child) => `${child.name} ${child.slug}`).join(' ')}`
+        .toLowerCase()
+        .includes(query)
+    ));
+  }, [categorySearch, menuCategories]);
 
-  const closeMenu = () => {
+  const selectedCategory = filteredMenuCategories.find((entry) => entry.slug === activeCategorySlug);
+  const menuCategory = selectedCategory?.subcategories.length ? selectedCategory : null;
+
+  const updateSubcategoryPosition = useCallback(() => {
+    if (!menuCategory) return;
+    const activeOption = categoryOptionRefs.current.get(menuCategory.slug);
+    const columns = categoryColumnsRef.current;
+    if (!activeOption || !columns) return;
+
+    const nextTop = Math.max(
+      0,
+      activeOption.getBoundingClientRect().top - columns.getBoundingClientRect().top
+    );
+    setSubcategoryPanelTop((currentTop) => currentTop === nextTop ? currentTop : nextTop);
+  }, [menuCategory]);
+
+  useLayoutEffect(() => {
+    updateSubcategoryPosition();
+  }, [updateSubcategoryPosition]);
+
+  const closeMenu = useCallback(() => {
     setMenuOpen(false);
     setSearchOpen(false);
-  };
+    setCategoriesOpen(false);
+    setCategorySearch('');
+    setActiveCategorySlug('');
+  }, []);
 
   useEffect(() => {
-    if (!menuOpen && !searchOpen) return undefined;
+    if (!menuOpen && !searchOpen && !categoriesOpen) return undefined;
 
     const handleOutsideClick = (event) => {
       if (!headerRef.current?.contains(event.target)) {
-        setMenuOpen(false);
-        setSearchOpen(false);
+        closeMenu();
       }
     };
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
-        setMenuOpen(false);
-        setSearchOpen(false);
+        closeMenu();
       }
     };
 
@@ -111,42 +108,29 @@ const Navbar = () => {
       document.removeEventListener('pointerdown', handleOutsideClick);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [menuOpen, searchOpen]);
+  }, [categoriesOpen, closeMenu, menuOpen, searchOpen]);
 
   useEffect(() => {
-    setFilters({
-      search: searchParams.get('search') || '',
-      category: searchParams.get('category') || 'all',
-      subcategory: searchParams.get('subcategory') || '',
-      minPrice: searchParams.get('minPrice') || '',
-      maxPrice: searchParams.get('maxPrice') || '',
-      sortBy: searchParams.get('sortBy') || 'featured',
-    });
+    setSearchQuery(searchParams.get('search') || '');
   }, [searchParams]);
 
-  const updateFilter = (key, value) => {
-    setFilters((current) => ({
-      ...current,
-      [key]: value,
-      ...(key === 'category' ? { subcategory: '' } : {}),
-    }));
-  };
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus();
+  }, [searchOpen]);
 
-  const submitFilters = (event) => {
+  useEffect(() => {
+    if (menuCategory && window.matchMedia('(max-width: 960px)').matches) {
+      categoryBackRef.current?.focus();
+    }
+  }, [menuCategory]);
+
+  const submitSearch = (event) => {
     event.preventDefault();
     const params = new URLSearchParams(searchParams);
-    const appliedFilters = {
-      ...filters,
-      search: filters.search.trim(),
-    };
-    Object.entries(appliedFilters).forEach(([key, value]) => {
-      if (!value || (key === 'category' && value === 'all') ||
-          (key === 'sortBy' && value === 'featured')) {
-        params.delete(key);
-      } else {
-        params.set(key, value);
-      }
-    });
+    const query = searchQuery.trim();
+    if (query) params.set('search', query);
+    else params.delete('search');
+
     if (location.pathname !== '/shop') {
       navigate({ pathname: '/shop', search: params.toString() ? `?${params}` : '' });
     } else {
@@ -156,30 +140,14 @@ const Navbar = () => {
     setMenuOpen(false);
   };
 
-  const clearFilters = () => {
-    setFilters({
-      search: '',
-      category: 'all',
-      subcategory: '',
-      minPrice: '',
-      maxPrice: '',
-      sortBy: 'featured',
-    });
-    const params = new URLSearchParams(searchParams);
-    ['search', 'category', 'subcategory', 'minPrice', 'maxPrice', 'sortBy'].forEach((key) => params.delete(key));
-    if (location.pathname !== '/shop') {
-      navigate({ pathname: '/shop', search: params.toString() ? `?${params}` : '' });
-    } else {
-      setSearchParams(params);
-    }
-  };
-
   const activeMenu = location.pathname === '/' || location.pathname === '/shop'
     ? 'shop'
     : location.pathname.slice(1).split('/')[0];
-    
+
   const navLinks = [
     ['shop', 'Shop', '/shop'],
+    ['categories', 'Categories', ''],
+    ['new-arrivals', 'New Arrivals', '/shop?sortBy=newest'],
     ['myorders', 'My Orders', '/myorders'],
     ['settings', 'Settings', '/settings'],
   ];
@@ -187,7 +155,7 @@ const Navbar = () => {
   return (
     <header className="navbar-modern">
       <div className="navbar-container" ref={headerRef}>
-        
+
         {/* Brand Logo */}
         <Link to="/" className="nav-logo" onClick={closeMenu} aria-label="Matrix home">
           <img src={logo} alt="Matrix Logo" />
@@ -202,6 +170,7 @@ const Navbar = () => {
           aria-expanded={menuOpen}
           onClick={() => {
             setSearchOpen(false);
+            setCategoriesOpen(false);
             setMenuOpen((open) => !open);
           }}
         >
@@ -210,40 +179,232 @@ const Navbar = () => {
 
         {/* Navigation Links */}
         <nav
-          ref={menuRef}
-          className={`nav-menu ${menuOpen ? ' nav-menu-visible' : ''}`}
+          className={`nav-menu${menuOpen ? ' nav-menu-visible' : ''}${categoriesOpen ? ' nav-menu-categories-open' : ''}`}
           aria-label="Main navigation"
         >
-          {navLinks.map(([id, label, href]) => (
-            <Link
-              key={id}
-              className={activeMenu === id ? 'nav-link active' : 'nav-link'}
-              to={href}
-              onClick={closeMenu}
-            >
-              {label}
-            </Link>
-          ))}
+          {navLinks.map(([id, label, href]) => {
+            if (id === 'categories') {
+              return (
+                <div
+                  className="nav-category-control"
+                  key={id}
+                  onMouseEnter={() => {
+                    if (hasDesktopCategoryHover()) {
+                      setCategoriesOpen(true);
+                    }
+                  }}
+                  onMouseLeave={() => {
+                    if (hasDesktopCategoryHover()) {
+                      setCategoriesOpen(false);
+                      setActiveCategorySlug('');
+                    }
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={`nav-link nav-category-trigger${categoriesOpen ? ' active' : ''}`}
+                    aria-expanded={categoriesOpen}
+                    aria-haspopup="true"
+                    aria-controls="nav-category-mega"
+                    onClick={() => {
+                      setSearchOpen(false);
+                      if (hasDesktopCategoryHover()) {
+                        setCategoriesOpen(true);
+                      } else {
+                        setActiveCategorySlug('');
+                        setCategoriesOpen((open) => !open);
+                      }
+                    }}
+                  >
+                    {label}
+                    <FiChevronDown aria-hidden="true" />
+                  </button>
+                  {categoriesOpen && (
+                    <div className="nav-category-mega" id="nav-category-mega" aria-label="Browse categories">
+                      <label className="nav-category-search">
+                        <FiSearch aria-hidden="true" />
+                        <input
+                          type="search"
+                          value={categorySearch}
+                          onChange={(event) => setCategorySearch(event.target.value)}
+                          placeholder="Search categories..."
+                          aria-label="Search categories"
+                        />
+                      </label>
+                      <div
+                        className={`nav-category-columns${menuCategory ? ' has-selection' : ''}`}
+                        ref={categoryColumnsRef}
+                      >
+                        <div className="nav-category-list" onScroll={updateSubcategoryPosition}>
+                          <p className="nav-category-eyebrow">Browse categories</p>
+                          {filteredMenuCategories.map((entry) => (
+                            <div
+                              key={entry.slug}
+                              className={`nav-category-option${menuCategory?.slug === entry.slug ? ' active' : ''}`}
+                              ref={(element) => {
+                                if (element) categoryOptionRefs.current.set(entry.slug, element);
+                                else categoryOptionRefs.current.delete(entry.slug);
+                              }}
+                              onMouseEnter={() => {
+                                if (hasDesktopCategoryHover()) {
+                                  setActiveCategorySlug(entry.slug);
+                                }
+                              }}
+                              onFocus={() => {
+                                if (hasDesktopCategoryHover()) {
+                                  setActiveCategorySlug(entry.slug);
+                                }
+                              }}
+                            >
+                              <Link
+                                className="nav-category-option-link"
+                                to={`/shop?category=${encodeURIComponent(entry.slug)}`}
+                                onClick={closeMenu}
+                              >
+                                {entry.name}
+                              </Link>
+                              {entry.subcategories.length > 0 && (
+                                <button
+                                  type="button"
+                                  className="nav-category-expand"
+                                  aria-label={`Show ${entry.name} subcategories`}
+                                  aria-expanded={menuCategory?.slug === entry.slug}
+                                  aria-controls="nav-category-subcategories"
+                                  onClick={() => {
+                                    setActiveCategorySlug((current) => current === entry.slug ? '' : entry.slug);
+                                  }}
+                                >
+                                  <FiChevronRight aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                          {!filteredMenuCategories.length && (
+                            <p className="nav-category-empty">
+                              {categorySearch
+                                ? 'No matching categories. Try a different search.'
+                                : categoriesLoading
+                                  ? 'Loading categories…'
+                                  : 'No categories are available yet.'}
+                            </p>
+                          )}
+                          {categoriesError && (
+                            <button type="button" className="nav-category-retry" onClick={loadCategories}>
+                              Retry categories
+                            </button>
+                          )}
+                        </div>
+
+                        {menuCategory && (
+                          <div
+                            className="nav-category-subcategories"
+                            id="nav-category-subcategories"
+                            aria-label={`${menuCategory.name} subcategories`}
+                            style={{ top: `${subcategoryPanelTop}px` }}
+                          >
+                            <div className="nav-category-subcategory-header">
+                              <button
+                                type="button"
+                                className="nav-category-back"
+                                ref={categoryBackRef}
+                                onClick={() => setActiveCategorySlug('')}
+                              >
+                                <FiArrowLeft aria-hidden="true" />
+                                All categories
+                              </button>
+                              <p className="nav-category-eyebrow">{menuCategory.name}</p>
+                            </div>
+                            {menuCategory.subcategories.map((entry) => (
+                              <Link
+                                key={entry.slug}
+                                to={`/shop?category=${encodeURIComponent(menuCategory.slug)}&subcategory=${encodeURIComponent(entry.slug)}`}
+                                onClick={closeMenu}
+                              >
+                                {entry.name}
+                                <FiArrowUpRight aria-hidden="true" />
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="nav-category-footer">
+                        <Link to="/shop" onClick={closeMenu}>View all products</Link>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            return (
+              <Link
+                key={id}
+                className={activeMenu === id ? 'nav-link active' : 'nav-link'}
+                to={href}
+                onClick={closeMenu}
+              >
+                {label}
+              </Link>
+            );
+          })}
           {!localStorage.getItem('auth-token') && (
             <Link className="nav-link nav-mobile-login" to="/login" onClick={closeMenu}>Login</Link>
           )}
         </nav>
 
         {/* Right Action Elements */}
-        <div className="nav-actions">
+        <div className={`nav-actions${searchOpen ? ' search-expanded' : ''}`}>
           <button
             type="button"
-            className={`nav-search-toggle${searchOpen ? ' open' : ''}`}
-            aria-label={searchOpen ? 'Close product search' : 'Open product search'}
-            aria-expanded={searchOpen}
-            aria-controls="navbar-search-panel"
-            onClick={() => {
-              setMenuOpen(false);
-              setSearchOpen((open) => !open);
-            }}
+            className="theme-toggle"
+            onClick={onThemeToggle}
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
           >
-            {searchOpen ? <FiX aria-hidden="true" /> : <FiSearch aria-hidden="true" />}
+            {theme === 'dark'
+              ? <FiSun aria-hidden="true" />
+              : <FiMoon aria-hidden="true" />}
           </button>
+
+          <form
+            id="navbar-search-panel"
+            className={`nav-search-inline${searchOpen ? ' nav-search-inline-visible' : ''}`}
+            role="search"
+            onSubmit={submitSearch}
+            aria-label="Search products"
+          >
+            {searchOpen && (
+              <div className="nav-search-field">
+                <input
+                  id="navbar-search-input"
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Search products"
+                  aria-label="Search products"
+                />
+                <button type="submit" className="nav-search-submit" aria-label="Submit product search">
+                  <FiSearch aria-hidden="true" />
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              className={`nav-search-toggle${searchOpen ? ' open' : ''}`}
+              aria-label={searchOpen ? 'Close product search' : 'Open product search'}
+              aria-expanded={searchOpen}
+              aria-controls="navbar-search-panel"
+              onClick={() => {
+                setMenuOpen(false);
+                setCategoriesOpen(false);
+                setSearchOpen((open) => !open);
+              }}
+            >
+              {searchOpen ? <FiX aria-hidden="true" /> : <FiSearch aria-hidden="true" />}
+            </button>
+          </form>
+
           {!localStorage.getItem('auth-token') && (
             <Link className="nav-login-button" to="/login" onClick={closeMenu}>Login</Link>
           )}
@@ -253,100 +414,6 @@ const Navbar = () => {
             <span className="nav-cart-count">{getTotalCartItems()}</span>
           </Link>
         </div>
-
-        <form
-          id="navbar-search-panel"
-          className={`nav-search-panel${searchOpen ? ' nav-search-panel-visible' : ''}`}
-          role="search"
-          onSubmit={submitFilters}
-          aria-label="Search and filter products"
-          hidden={!searchOpen}
-        >
-          <label htmlFor="navbar-search-input">Search products</label>
-          <div className="nav-search-field">
-            <FiSearch aria-hidden="true" />
-            <input
-              id="navbar-search-input"
-              type="search"
-              value={filters.search}
-              onChange={(event) => updateFilter('search', event.target.value)}
-              placeholder="Search products"
-            />
-          </div>
-          <div className="nav-search-filters">
-            <label>
-              <span>Category</span>
-              <select value={filters.category} onChange={(event) => updateFilter('category', event.target.value)}>
-                <option value="all">All products</option>
-                {categories.map((entry) => (
-                  <option key={entry.slug} value={entry.slug}>{entry.name}</option>
-                ))}
-              </select>
-            </label>
-            {selectedCategory?.subcategories.length > 0 && (
-              <label>
-                <span>Subcategory</span>
-                <select
-                  value={filters.subcategory}
-                  onChange={(event) => updateFilter('subcategory', event.target.value)}
-                >
-                  <option value="">All {selectedCategory.name}</option>
-                  {selectedCategory.subcategories.map((entry) => (
-                    <option key={entry.slug} value={entry.slug}>{entry.name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <fieldset>
-              <legend>Price range <span>(PKR)</span></legend>
-              <div className="nav-search-price">
-                <input
-                  aria-label="Minimum price"
-                  type="number"
-                  min="0"
-                  value={filters.minPrice}
-                  onChange={(event) => updateFilter('minPrice', event.target.value)}
-                  placeholder="Min"
-                />
-                <span aria-hidden="true">to</span>
-                <input
-                  aria-label="Maximum price"
-                  type="number"
-                  min="0"
-                  value={filters.maxPrice}
-                  onChange={(event) => updateFilter('maxPrice', event.target.value)}
-                  placeholder="Max"
-                />
-              </div>
-            </fieldset>
-            <label>
-              <span>Sort by</span>
-              <select value={filters.sortBy} onChange={(event) => updateFilter('sortBy', event.target.value)}>
-                <option value="featured">Featured</option>
-                <option value="newest">Newest</option>
-                <option value="price-low">Price: low to high</option>
-                <option value="price-high">Price: high to low</option>
-                <option value="name">Name</option>
-              </select>
-            </label>
-          </div>
-          {categoriesError && (
-            <div className="nav-search-category-error" role="status">
-              <span>{categoriesError}</span>
-              <button type="button" onClick={loadCategories}>Retry categories</button>
-            </div>
-          )}
-          {categoriesLoading && !categories.length && (
-            <p className="nav-search-status" role="status">Loading categories…</p>
-          )}
-          <div className="nav-search-footer">
-            <span aria-live="polite">{matchingProducts.length} matching products</span>
-            <div>
-              <button type="button" className="nav-search-clear" onClick={clearFilters}>Clear all</button>
-              <button type="submit" className="nav-search-submit">Apply filters</button>
-            </div>
-          </div>
-        </form>
       </div>
     </header>
   );

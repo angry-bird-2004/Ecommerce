@@ -36,6 +36,7 @@ const {
   parseCartKey,
 } = require('./catalog-utils');
 const { rewriteLegacyImageUrls } = require('./image-utils');
+const { isValidGlbBuffer, isValidProductModelUrl } = require('./product-model');
 const { sendNewOrderWhatsAppNotification } = require('./order-whatsapp-notification');
 
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -224,6 +225,51 @@ app.post('/upload', fetchAdmin, (req, res, next) => {
   }
 });
 
+const MAX_PRODUCT_MODEL_SIZE = 4 * 1024 * 1024;
+const modelUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { files: 1, fileSize: MAX_PRODUCT_MODEL_SIZE },
+  fileFilter: (req, file, cb) => {
+    if (path.extname(file.originalname).toLowerCase() !== '.glb') {
+      return cb(new Error('Choose a .glb model file. Convert .gltf files to GLB first.'));
+    }
+    cb(null, true);
+  },
+});
+app.post('/upload-model', fetchAdmin, (req, res, next) => {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    return res.status(503).json({
+      success: false,
+      message: '3D model storage is not configured on this server.',
+    });
+  }
+  modelUpload.single('model')(req, res, (error) => {
+    if (error) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    next();
+  });
+}, async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ success: false, message: 'Choose a .glb model file' });
+  }
+  if (!isValidGlbBuffer(req.file.buffer)) {
+    return res.status(400).json({ success: false, message: 'The selected file is not a valid GLB 2.0 model' });
+  }
+
+  try {
+    const { put } = await import('@vercel/blob');
+    const blob = await put(`products/models/${crypto.randomUUID()}.glb`, req.file.buffer, {
+      access: 'public',
+      contentType: 'model/gltf-binary',
+    });
+    res.json({ success: true, model_url: blob.url });
+  } catch (error) {
+    console.error('Product 3D model upload failed:', error.message);
+    res.status(502).json({ success: false, message: 'Could not store the 3D model.' });
+  }
+});
+
 app.use((req, res, next) => {
   connectToDatabase().then(() => next()).catch((error) => {
     console.error('MongoDB request connection failed:', error.message);
@@ -256,6 +302,11 @@ const productSchema = new mongoose.Schema({
   images: {
     type: [String],
     default: [],
+  },
+  modelUrl: {
+    type: String,
+    default: '',
+    maxlength: 2048,
   },
   description: {
     type: String,
@@ -781,6 +832,9 @@ app.post('/addproduct', fetchAdmin, async (req, res) => {
       ? newPrice
       : Number(req.body.old_price);
     const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
+    const modelUrl = req.body.modelUrl === undefined || req.body.modelUrl === null
+      ? ''
+      : typeof req.body.modelUrl === 'string' ? req.body.modelUrl.trim() : null;
     const images = Array.isArray(req.body.images) ? req.body.images : [req.body.image].filter(Boolean);
     const selectedCategory = await Category.findOne({ slug: category });
     const selectedSubcategory = selectedCategory?.subcategories.find((entry) => entry.slug === subcategory);
@@ -817,6 +871,9 @@ app.post('/addproduct', fetchAdmin, async (req, res) => {
     if (newPrice > oldPrice) {
       return res.status(400).json({ success: false, message: 'Sale price cannot exceed regular price' });
     }
+    if (modelUrl === null || !isValidProductModelUrl(modelUrl)) {
+      return res.status(400).json({ success: false, message: 'Enter a valid HTTPS URL for the 3D model' });
+    }
     if (!vendorCost.valid || !isValidProductExpiryDate(expiryDate)) {
       return res.status(400).json({
         success: false,
@@ -843,6 +900,7 @@ app.post('/addproduct', fetchAdmin, async (req, res) => {
       nameKey: normalizeProductName(name),
       image: images[0].trim(),
       images: images.map((image) => image.trim()),
+      modelUrl,
       description,
       ...productOptions,
       category,
@@ -908,6 +966,11 @@ app.put('/updateproduct/:id', fetchAdmin, async (req, res) => {
     const selectedCategory = await Category.findOne({ slug: category });
     const selectedSubcategory = selectedCategory?.subcategories.find((entry) => entry.slug === subcategory);
     const existingProduct = await Product.findOne({ id });
+    const modelUrl = req.body.modelUrl === undefined
+      ? existingProduct?.modelUrl || ''
+      : req.body.modelUrl === null
+        ? ''
+        : typeof req.body.modelUrl === 'string' ? req.body.modelUrl.trim() : null;
     const vendorCost = normalizeProductVendorCost(
       req.body.vendorCost,
       existingProduct?.vendorCost ?? null
@@ -941,6 +1004,9 @@ app.put('/updateproduct/:id', fetchAdmin, async (req, res) => {
     if (newPrice > oldPrice) {
       return res.status(400).json({ success: false, message: 'Sale price cannot exceed regular price' });
     }
+    if (modelUrl === null || !isValidProductModelUrl(modelUrl)) {
+      return res.status(400).json({ success: false, message: 'Enter a valid HTTPS URL for the 3D model' });
+    }
     if (req.body.available !== undefined && typeof req.body.available !== 'boolean') {
       return res.status(400).json({ success: false, message: 'Product availability must be true or false' });
     }
@@ -967,6 +1033,7 @@ app.put('/updateproduct/:id', fetchAdmin, async (req, res) => {
     existingProduct.nameKey = normalizeProductName(name);
     existingProduct.image = images[0].trim();
     existingProduct.images = images.map((image) => image.trim());
+    existingProduct.modelUrl = modelUrl;
     existingProduct.category = category;
     existingProduct.subcategory = subcategory || '';
     existingProduct.vendorId = selectedVendor?._id || null;

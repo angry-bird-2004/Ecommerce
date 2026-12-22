@@ -3,6 +3,7 @@
   min-width: 0;
   color: var(--text-color, #1d2433);
   transition: transform 180ms ease, box-shadow 180ms ease;
+  perspective: 1000px;
 }
 
 .item img {
@@ -12,11 +13,14 @@
   border-radius: 12px;
   object-fit: cover;
   background: var(--surface-color, #fff);
+  transform: translateZ(0);
+  transition: transform 380ms cubic-bezier(0.2, 0.75, 0.3, 1), filter 380ms ease;
 }
 
 .item > a {
   position: relative;
   display: block;
+  transform-style: preserve-3d;
 }
 
 .item-discount-badge {
@@ -29,6 +33,7 @@
   color: #fff;
   font-size: 0.72rem;
   font-weight: 800;
+  transform: translateZ(18px);
 }
 
 .item p {
@@ -61,6 +66,11 @@
     transform: translateY(-3px);
     cursor: pointer;
   }
+
+  .item:hover img {
+    transform: perspective(900px) rotateY(-4deg) rotateX(2deg) translateZ(12px);
+    filter: drop-shadow(0 18px 14px rgb(35 27 19 / 18%));
+  }
 }
 
 @media (max-width: 500px) {
@@ -80,6 +90,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .item {
+    transition: none;
+  }
+
+  .item img {
     transition: none;
   }
 }

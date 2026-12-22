@@ -8,6 +8,7 @@ import { adminFetch, apiUrl } from '../../api';
 
 const MAX_IMAGE_SIZE = 4 * 1024 * 1024;
 const MAX_IMAGES = 10;
+const MAX_MODEL_SIZE = 4 * 1024 * 1024;
 
 const AddProduct = () => {
   const [searchParams] = useSearchParams();
@@ -19,6 +20,7 @@ const AddProduct = () => {
     vendorCost: '',
     expiryDate: '',
     description: '',
+    modelUrl: '',
     new_price: '',
     old_price: '',
     discountPercent: '',
@@ -32,6 +34,7 @@ const AddProduct = () => {
   const [suggestionError, setSuggestionError] = useState('');
   const [images, setImages] = useState([]);
   const [imageUrls, setImageUrls] = useState([]);
+  const [modelFile, setModelFile] = useState(null);
   const [variants, setVariants] = useState([]);
   const [specifications, setSpecifications] = useState([]);
   const [previewUrls, setPreviewUrls] = useState([]);
@@ -140,6 +143,7 @@ const AddProduct = () => {
       ...current,
       name: product.name || '',
       description: product.description || '',
+      modelUrl: product.modelUrl || '',
       category: product.category || current.category,
       subcategory: product.subcategory || '',
       vendorId: current.vendorId || String(product.vendorId || ''),
@@ -156,6 +160,7 @@ const AddProduct = () => {
       .filter((image) => typeof image === 'string' && image.trim())
       .slice(0, MAX_IMAGES));
     setImages([]);
+    setModelFile(null);
     setVariants((product.variants || []).map((variant) => ({
       label: variant.label,
       stock: String(variant.stock),
@@ -221,6 +226,21 @@ const AddProduct = () => {
       return;
     }
     setImages((current) => [...current, ...selectedFiles]);
+  };
+
+  const modelHandler = (event) => {
+    const selectedFile = event.target.files?.[0];
+    event.target.value = '';
+    if (!selectedFile) return;
+    if (!selectedFile.name.toLowerCase().endsWith('.glb')) {
+      toast.error('Choose a .glb file. Convert .gltf files to GLB first.');
+      return;
+    }
+    if (selectedFile.size > MAX_MODEL_SIZE) {
+      toast.error('The 3D model must be 4 MB or smaller');
+      return;
+    }
+    setModelFile(selectedFile);
   };
 
   const updateRows = (setter, index, field, value) => {
@@ -289,6 +309,21 @@ const AddProduct = () => {
         uploadedImageUrls.push(uploadData.image_urls[0]);
       }
       const productImages = [...imageUrls, ...uploadedImageUrls];
+      let modelUrl = productDetails.modelUrl.trim();
+      if (modelFile) {
+        const uploadForm = new FormData();
+        uploadForm.append('model', modelFile);
+        const uploadResponse = await adminFetch('/upload-model', {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: uploadForm,
+        });
+        const uploadData = await uploadResponse.json();
+        if (!uploadResponse.ok || !uploadData.success || typeof uploadData.model_url !== 'string') {
+          throw new Error(uploadData.message || '3D model upload failed');
+        }
+        modelUrl = uploadData.model_url;
+      }
 
       const isUpdating = Boolean(selectedProductId);
       const response = await adminFetch(
@@ -301,6 +336,7 @@ const AddProduct = () => {
           },
           body: JSON.stringify({
             ...productDetails,
+            modelUrl,
             new_price: newPrice,
             old_price: oldPrice,
             vendorCost,
@@ -349,6 +385,7 @@ const AddProduct = () => {
         vendorCost: '',
         expiryDate: '',
         description: '',
+        modelUrl: '',
         new_price: '',
         old_price: '',
         discountPercent: '',
@@ -356,6 +393,7 @@ const AddProduct = () => {
       }));
       setImages([]);
       setImageUrls([]);
+      setModelFile(null);
       setVariants([]);
       setSpecifications([]);
     } catch (error) {
@@ -722,6 +760,32 @@ const AddProduct = () => {
             </div>
           ))}
         </div>
+      </div>
+
+      <div className="addprodcut-itemfield">
+        <label htmlFor="product-model-file">Interactive 3D model (optional)</label>
+        <input
+          id="product-model-file"
+          type="file"
+          accept=".glb,model/gltf-binary,application/octet-stream"
+          onChange={modelHandler}
+        />
+        <p className="addproduct-category-help">Upload one GLB 2.0 file up to 4 MB. Convert .gltf files to .glb first.</p>
+        {modelFile && <p className="addproduct-category-help">Selected: {modelFile.name}</p>}
+        {!modelFile && productDetails.modelUrl && (
+          <p className="addproduct-category-help">
+            A 3D model is saved for this product.{' '}
+            <button
+              type="button"
+              onClick={() => setProductDetails((current) => ({ ...current, modelUrl: '' }))}
+            >
+              Remove model
+            </button>
+          </p>
+        )}
+        {modelFile && (
+          <button type="button" onClick={() => setModelFile(null)}>Remove selected model</button>
+        )}
       </div>
 
       <button type="submit" className="addproduct-btn" disabled={submitting || !categories.length}>

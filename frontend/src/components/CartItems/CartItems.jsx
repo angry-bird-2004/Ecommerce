@@ -8,7 +8,7 @@ import { getCartItemsWithDetails } from '../../utils/cart';
 
 const CartItems = () => {
   const {
-    all_products: all_product,
+    all_products: allProducts,
     cartItems,
     productsError,
     productsLoading,
@@ -24,12 +24,28 @@ const CartItems = () => {
   const navigate = useNavigate();
   const [updatingCartKey, setUpdatingCartKey] = React.useState('');
 
-  const cartItemsWithDetails = getCartItemsWithDetails(cartItems, all_product);
+  const runCartAction = async (cartKey, action) => {
+    setUpdatingCartKey(cartKey);
+    try {
+      await action();
+    } catch (error) {
+      toast.error(error?.message || 'Could not update your cart');
+    } finally {
+      setUpdatingCartKey('');
+    }
+  };
+
+  const cartItemsWithDetails = getCartItemsWithDetails(cartItems, allProducts);
   const hasUnavailableItems = cartItemsWithDetails.some((item) => item.unavailable);
+  const itemCount = cartItemsWithDetails.reduce((total, item) => total + item.quantity, 0);
   const pricing = getCartPricing();
 
   return (
     <div className='cartitems'>
+      <header className="cart-page-heading">
+        <p>YOUR BAG / CHECKOUT</p>
+        <h1>Your shopping cart <span>({itemCount} {itemCount === 1 ? 'item' : 'items'})</span></h1>
+      </header>
       {productsLoading ? (
         <div className="cart-loading" aria-label="Loading cart">
           <div className="cart-skeleton" />
@@ -38,6 +54,8 @@ const CartItems = () => {
         </div>
       ) : (
       <>
+      <div className="cart-page-layout">
+      <div className="cart-lines">
       {productsError && (
         <div className="cart-empty" role="status">
           <p>{productsError}</p>
@@ -45,13 +63,11 @@ const CartItems = () => {
         </div>
       )}
       <div className="cart-item-format-main">
+        <span aria-hidden="true" />
         <p>Product</p>
-        <p>Title</p>
-        <p>Option</p>
-        <p>Price</p>
         <p>Quantity</p>
         <p>Total</p>
-        <p>Remove</p>
+        <span aria-hidden="true" />
       </div>
       <hr />
       
@@ -76,99 +92,104 @@ const CartItems = () => {
               : 'No longer available';
 
             return (
-              <div key={item.cartKey}>
-                <div className={`cartitem-format${item.unavailable ? ' cartitem-format-unavailable' : ''}`}>
-                  {item.product ? (
-                    <img
-                      loading="lazy"
-                      decoding="async"
-                      src={item.product.image}
-                      alt={item.product.name}
-                      className="carticon-product-icon"
-                    />
-                  ) : (
-                    <div className="carticon-product-icon cart-unavailable-placeholder" aria-hidden="true">
-                      —
-                    </div>
-                  )}
-                  <p>{item.product?.name || unavailableLabel}</p>
-                  <p className="cart-item-size-display">{item.variantLabel}</p>
-                  <p>
-                    {item.product ? `PKR ${item.product.new_price}` : '—'}
-                    {item.product && Number(item.product.old_price) > Number(item.product.new_price) && (
-                      <span className="cart-item-old-price">PKR {item.product.old_price}</span>
-                    )}
-                  </p>
-                  {item.product ? (
-                    <div className="cart-quantity-control" role="group" aria-label={`Quantity for ${itemName}`}>
-                      <button
-                        type="button"
-                        aria-label={`Decrease ${itemName} quantity`}
-                        disabled={Boolean(updatingCartKey)}
-                        onClick={async () => {
-                          setUpdatingCartKey(item.cartKey);
-                          try {
-                            await removeFromToCart(item.productId, item.variant);
-                          } catch (error) {
-                            toast.error(error.message || 'Could not update your cart');
-                          } finally {
-                            setUpdatingCartKey('');
-                          }
-                        }}
-                      >
-                        −
-                      </button>
-                      <span className="cartitems-quantity" aria-live="polite">{item.quantity}</span>
-                      <button
-                        type="button"
-                        aria-label={`Increase ${itemName} quantity`}
-                        disabled={Boolean(updatingCartKey)}
-                        onClick={async () => {
-                          setUpdatingCartKey(item.cartKey);
-                          try {
-                            await addToCart(item.productId, item.variant);
-                          } catch (error) {
-                            toast.error(error.message || 'Could not update your cart');
-                          } finally {
-                            setUpdatingCartKey('');
-                          }
-                        }}
-                      >
-                        +
-                      </button>
-                    </div>
-                  ) : (
-                    <span className="cartitems-quantity">{item.quantity}</span>
-                  )}
-                  <p>{item.product ? `PKR ${item.total}` : '—'}</p>
-                  <button
-                    type="button"
-                    className="cart-remove-button"
-                    disabled={Boolean(updatingCartKey)}
-                    onClick={async () => {
-                      setUpdatingCartKey(item.cartKey);
-                      try {
-                        await deleteFromCart(item.productId, item.variant);
-                        toast.info(`${itemName} removed from your cart`);
-                      } catch (error) {
-                        toast.error(error.message || 'Could not update your cart');
-                      } finally {
-                        setUpdatingCartKey('');
-                      }
-                    }}
-                    aria-label={`Remove ${itemName}, ${item.variantLabel}`}
-                    title="Remove item"
-                  >
-                    <ImCross aria-hidden="true" />
-                  </button>
-                </div>
-                <hr />
-              </div>
+              <div key={item.cartKey} className="cart-item-row">
+  <div className={`cartitem-format${item.unavailable ? ' cartitem-format-unavailable' : ''}`}>
+    <div className="cart-item-media">
+      {item.product ? (
+        <img
+          loading="lazy"
+          decoding="async"
+          src={item.product.image}
+          alt={item.product.name}
+          className="carticon-product-icon"
+        />
+      ) : (
+        <div className="carticon-product-icon cart-unavailable-placeholder" aria-hidden="true">
+          —
+        </div>
+      )}
+    </div>
+
+    <div className="cart-item-info">
+      <p className="cart-item-title">{item.product?.name || unavailableLabel}</p>
+      {item.variantLabel && (
+        <span className="cart-item-size-display">{item.variantLabel}</span>
+      )}
+      <div className="cart-item-price-group">
+        <span className="cart-item-price">
+          {item.product ? `PKR ${item.product.new_price}` : '—'}
+        </span>
+        {item.product && Number(item.product.old_price) > Number(item.product.new_price) && (
+          <span className="cart-item-old-price">PKR {item.product.old_price}</span>
+        )}
+      </div>
+    </div>
+
+    <div className="cart-item-qty">
+      {item.product ? (
+        <div className="cart-quantity-control" role="group" aria-label={`Quantity for ${itemName}`}>
+          <button
+            type="button"
+            className="cart-qty-btn"
+            aria-label={`Decrease ${itemName} quantity`}
+            disabled={Boolean(updatingCartKey)}
+            onClick={() =>
+              runCartAction(item.cartKey, () => removeFromToCart(item.productId, item.variant))
+            }
+          >
+            −
+          </button>
+          <span className="cartitems-quantity" aria-live="polite">
+            {item.quantity}
+          </span>
+          <button
+            type="button"
+            className="cart-qty-btn"
+            aria-label={`Increase ${itemName} quantity`}
+            disabled={Boolean(updatingCartKey)}
+            onClick={() =>
+              runCartAction(item.cartKey, () => addToCart(item.productId, item.variant))
+            }
+          >
+            +
+          </button>
+        </div>
+      ) : (
+        <span className="cartitems-quantity">{item.quantity}</span>
+      )}
+    </div>
+
+    <div className="cart-item-subtotal">
+      <span className="cart-mobile-label">Total</span>
+      <span className="cart-subtotal-value">
+        {item.product ? `PKR ${item.total}` : '—'}
+      </span>
+    </div>
+
+    <button
+      type="button"
+      className="cart-remove-button"
+      disabled={Boolean(updatingCartKey)}
+      onClick={() =>
+        runCartAction(item.cartKey, async () => {
+          await deleteFromCart(item.productId, item.variant);
+          toast.info(`${itemName} removed from your cart`);
+        })
+      }
+      aria-label={`Remove ${itemName}, ${item.variantLabel}`}
+      title="Remove item"
+    >
+      <ImCross aria-hidden="true" />
+    </button>
+  </div>
+  <hr className="cart-item-divider" />
+</div>
             );
           })}
         </>
       )}
       
+      </div>
       <div className="cartitem-down">
         <div className="cartitem-total">
           <h1>Order Total</h1>
@@ -230,6 +251,7 @@ const CartItems = () => {
             Proceed To Checkout
           </button>
         </div>
+      </div>
       </div>
       </>
       )}

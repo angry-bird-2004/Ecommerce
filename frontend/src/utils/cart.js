@@ -71,15 +71,6 @@ export const decreaseCartItem = (cart, cartKey) => {
 export const getCartItemCount = (cart = {}) =>
   Object.values(normalizeCart(cart)).reduce((sum, quantity) => sum + quantity, 0);
 
-export const getCartAmount = (cart = {}, products = []) =>
-  Object.entries(normalizeCart(cart)).reduce((sum, [key, quantity]) => {
-    const parsedKey = parseCartKey(key);
-    if (!parsedKey) return sum;
-    const product = products.find((entry) => entry.id === parsedKey.productId);
-    const price = Number(product?.new_price);
-    return Number.isFinite(price) ? sum + price * quantity : sum;
-  }, 0);
-
 export const getProductDiscountPercent = (regularPrice, salePrice) => {
   const regular = Number(regularPrice);
   const sale = Number(salePrice);

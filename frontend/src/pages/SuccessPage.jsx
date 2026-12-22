@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import axios from "axios";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { apiUrl } from '../api';
 
 const SuccessPage = () => {
@@ -51,10 +51,18 @@ const SuccessPage = () => {
   }, [navigate, searchParams]);
 
   return (
-    <div style={{ textAlign: "center", marginTop: "120px" }}>
-      <h2> Payment Successful!</h2>
-      <p>Verifying your order and redirecting to shop...</p>
-    </div>
+    <main className="payment-success-page" role="status">
+      <section className="payment-success-card">
+        <span className="payment-success-mark" aria-hidden="true">✓</span>
+        <p className="payment-success-eyebrow">PAYMENT RECEIVED</p>
+        <h1>Thank you for your order.</h1>
+        <p>We’re verifying your payment and preparing your order details.</p>
+        <div className="payment-success-actions">
+          <Link to="/myorders">Track your order</Link>
+          <Link to="/shop">Continue shopping</Link>
+        </div>
+      </section>
+    </main>
   );
 };
 

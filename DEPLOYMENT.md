@@ -42,7 +42,7 @@ Values from local `.env` files are not uploaded automatically.
 - `GOOGLE_CLIENT_ID`: the same OAuth 2.0 Web client ID used by the storefront
 - `ADMIN_URL`: `https://ecomadmin-one.vercel.app`
 - `API_PUBLIC_URL`: `https://ecombackend-ochre-rho.vercel.app` (optional; set this if the API uses a different public domain)
-- `BLOB_READ_WRITE_TOKEN`: create a **public** Vercel Blob store for this project and use its generated token
+- `BLOB_READ_WRITE_TOKEN`: create a **public** Vercel Blob store for this project and use its generated token. Product images and `.glb` models (up to 4 MB each) are stored there.
 - `STRIPE_SECRET_KEY`: required only when card payments are enabled
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`: required for signup verification emails. Configure these with credentials from your SMTP email provider. Use port `587` with `SMTP_SECURE=false`, or port `465` with `SMTP_SECURE=true`.
 - `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_RECIPIENT_PHONE`, `WHATSAPP_ORDER_TEMPLATE_NAME`, and `WHATSAPP_GRAPH_API_VERSION`: required for owner WhatsApp order alerts. `WHATSAPP_ORDER_TEMPLATE_LANGUAGE` defaults to `en`.
@@ -111,8 +111,8 @@ so `/api/store-settings` is available for storefront totals and admin updates.
    `https://ecombackend-ochre-rho.vercel.app/api/health` returns HTTP 200 and
    `{"success":true,"server":"running","database":"connected"}`. Also verify
    `/api/store-settings` returns the current shipping and discount settings.
-   Then deploy the storefront and admin and test sign-in, product image upload,
-   product discounts, shipping totals, and checkout.
+   Then deploy the storefront and admin and test sign-in, product image and
+   `.glb` model uploads, product discounts, shipping totals, and checkout.
 
 Vercel's deployments are serverless; the API does not listen on a fixed port.
 Local development still uses `npm start`/`npm run dev` for the frontends and
