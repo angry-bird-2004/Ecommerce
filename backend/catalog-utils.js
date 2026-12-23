@@ -22,6 +22,19 @@ const normalizeProductName = (name) => typeof name === 'string'
   ? name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
   : '';
 
+const findSubcategoryByPath = (subcategories, path) => {
+  if (typeof path !== 'string' || !path) return null;
+
+  let children = subcategories;
+  let match = null;
+  for (const slug of path.split('/')) {
+    match = children.find((subcategory) => subcategory.slug === slug);
+    if (!match) return null;
+    children = match.subcategories || [];
+  }
+  return match;
+};
+
 const normalizeProductOptions = ({ variants, specifications, stock }) => {
   if (!Number.isInteger(stock) || stock < 0) {
     throw new Error('Stock must be a non-negative whole number');
@@ -80,6 +93,7 @@ const isValidProductExpiryDate = (value) => {
 
 module.exports = {
   encodeCartKey,
+  findSubcategoryByPath,
   isValidProductExpiryDate,
   normalizeProductName,
   normalizeProductOptions,

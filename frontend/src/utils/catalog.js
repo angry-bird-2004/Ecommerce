@@ -6,19 +6,45 @@ export const formatTaxonomyLabel = (value) => value
   .join(' ');
 
 export const buildProductCategories = (managedCategories = [], products = []) => {
+  const normalizeSubcategories = (subcategories = [], parentPath = '') => subcategories.map((entry) => {
+    const path = entry.path || [parentPath, entry.slug].filter(Boolean).join('/');
+    return {
+      slug: entry.slug,
+      name: entry.name,
+      path,
+      subcategories: normalizeSubcategories(entry.subcategories || [], path),
+    };
+  });
   const categoryMap = new Map(managedCategories.map((entry) => [
     entry.slug,
     {
       slug: entry.slug,
       name: entry.name,
-      subcategories: new Map(
-        (entry.subcategories || []).map((subcategory) => [
-          subcategory.slug,
-          { slug: subcategory.slug, name: subcategory.name },
-        ])
-      ),
+      subcategories: normalizeSubcategories(entry.subcategories || []),
     },
   ]));
+
+  const ensureSubcategoryPath = (subcategories, segments, names, parentPath = '') => {
+    const [slug, ...remaining] = segments;
+    if (!slug) return;
+    let subcategory = subcategories.find((entry) => entry.slug === slug);
+    if (!subcategory) {
+      const path = [parentPath, slug].filter(Boolean).join('/');
+      subcategory = {
+        slug,
+        name: names[0] || formatTaxonomyLabel(slug),
+        path,
+        subcategories: [],
+      };
+      subcategories.push(subcategory);
+    }
+    ensureSubcategoryPath(
+      subcategory.subcategories,
+      remaining,
+      names.slice(1),
+      subcategory.path
+    );
+  };
 
   products.forEach((product) => {
     if (!product.category) return;
@@ -27,25 +53,31 @@ export const buildProductCategories = (managedCategories = [], products = []) =>
       categoryMap.set(product.category, {
         slug: product.category,
         name: product.category_name || formatTaxonomyLabel(product.category),
-        subcategories: new Map(),
+        subcategories: [],
       });
     }
 
     if (product.subcategory) {
-      const parent = categoryMap.get(product.category);
-      if (!parent.subcategories.has(product.subcategory)) {
-        parent.subcategories.set(product.subcategory, {
-          slug: product.subcategory,
-          name: product.subcategory_name || formatTaxonomyLabel(product.subcategory),
-        });
-      }
+      const names = (product.subcategory_name || '').split(' / ');
+      ensureSubcategoryPath(
+        categoryMap.get(product.category).subcategories,
+        product.subcategory.split('/'),
+        names
+      );
     }
   });
+
+  const sortSubcategories = (subcategories) => subcategories
+    .map((entry) => ({
+      ...entry,
+      subcategories: sortSubcategories(entry.subcategories || []),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   return [...categoryMap.values()]
     .map((entry) => ({
       ...entry,
-      subcategories: [...entry.subcategories.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      subcategories: sortSubcategories(entry.subcategories),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 };
@@ -82,7 +114,9 @@ export const filterAndSortProducts = (products, filters) => {
         .toLowerCase()
         .includes(normalizedSearch);
     const matchesCategory = filters.category === 'all' || product.category === filters.category;
-    const matchesSubcategory = !filters.subcategory || product.subcategory === filters.subcategory;
+    const matchesSubcategory = !filters.subcategory ||
+      product.subcategory === filters.subcategory ||
+      product.subcategory?.startsWith(`${filters.subcategory}/`);
     const price = Number(product.new_price);
     const matchesPrice = Number.isFinite(price) && price >= minimum && price <= maximum;
     const optionFilter = filters.option ?? filters.size ?? '';

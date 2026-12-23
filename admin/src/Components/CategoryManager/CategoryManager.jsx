@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { FiChevronDown, FiChevronRight, FiPlus } from 'react-icons/fi';
 import { adminFetch } from '../../api';
 import './CategoryManager.css';
 
@@ -20,6 +21,8 @@ const CategoryManager = () => {
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryPurchaseMode, setNewCategoryPurchaseMode] = useState('checkout');
   const [newSubcategoryNames, setNewSubcategoryNames] = useState({});
+  const [expandedNodes, setExpandedNodes] = useState({});
+  const [addingSubcategoryTo, setAddingSubcategoryTo] = useState('');
   const [editingCategory, setEditingCategory] = useState(null);
   const [editingSubcategory, setEditingSubcategory] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -97,16 +100,19 @@ const CategoryManager = () => {
     runAction(() => request(`/categories/${category.id}`, { method: 'DELETE' }));
   };
 
-  const createSubcategory = (event, category) => {
+  const createSubcategory = (event, category, parentId = '') => {
     event.preventDefault();
-    const name = (newSubcategoryNames[category.id] || '').trim();
+    const key = parentId || category.id;
+    const name = (newSubcategoryNames[key] || '').trim();
     if (!name) return;
+    setExpandedNodes((current) => ({ ...current, [key]: true }));
     runAction(async () => {
       const data = await request(`/categories/${category.id}/subcategories`, {
         method: 'POST',
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, parentId }),
       });
-      setNewSubcategoryNames((current) => ({ ...current, [category.id]: '' }));
+      setNewSubcategoryNames((current) => ({ ...current, [key]: '' }));
+      setAddingSubcategoryTo('');
       return data;
     });
   };
@@ -120,12 +126,107 @@ const CategoryManager = () => {
   };
 
   const deleteSubcategory = (category, subcategory) => {
-    if (!window.confirm(`Delete "${subcategory.name}"? Subcategories with products cannot be deleted.`)) return;
+    if (!window.confirm(`Delete "${subcategory.name}" and its nested subcategories? Branches containing products cannot be deleted.`)) return;
     runAction(() => request(
       `/categories/${category.id}/subcategories/${subcategory.id}`,
       { method: 'DELETE' }
     ));
   };
+
+  const toggleNode = (nodeId) => {
+    setExpandedNodes((current) => ({ ...current, [nodeId]: !current[nodeId] }));
+  };
+
+  const renderSubcategories = (subcategories, category) => subcategories.map((subcategory) => {
+    const hasChildren = Boolean(subcategory.subcategories?.length);
+    const expanded = Boolean(expandedNodes[subcategory.id]);
+    const addingChild = addingSubcategoryTo === subcategory.id;
+    return (
+    <li key={subcategory.id}>
+      <div className="subcategory-row">
+        <div className="subcategory-title">
+          {hasChildren ? (
+            <button
+              type="button"
+              className="subcategory-toggle"
+              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${subcategory.name}`}
+              aria-expanded={expanded}
+              onClick={() => toggleNode(subcategory.id)}
+            >
+              {expanded ? <FiChevronDown aria-hidden="true" /> : <FiChevronRight aria-hidden="true" />}
+            </button>
+          ) : <span className="subcategory-toggle-placeholder" />}
+          <span>{subcategory.name}</span>
+        </div>
+        {editingSubcategory?.id === subcategory.id ? (
+          <form onSubmit={(event) => saveSubcategory(event, category)}>
+            <input
+              value={editingSubcategory.name}
+              onChange={(event) => setEditingSubcategory({ ...editingSubcategory, name: event.target.value })}
+              maxLength="80"
+              aria-label="Subcategory name"
+              required
+            />
+            <button type="submit" disabled={saving}>Save</button>
+            <button type="button" onClick={() => setEditingSubcategory(null)} disabled={saving}>Cancel</button>
+          </form>
+        ) : (
+          <div className="subcategory-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingSubcategoryTo((current) => current === subcategory.id ? '' : subcategory.id);
+                  setExpandedNodes((current) => ({ ...current, [subcategory.id]: true }));
+                }}
+                aria-expanded={addingChild}
+              >
+                <FiPlus aria-hidden="true" /> Add child
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingSubcategory({ id: subcategory.id, name: subcategory.name })}
+              >
+                Rename
+              </button>
+              <button
+                type="button"
+                className="category-delete-button"
+                onClick={() => deleteSubcategory(category, subcategory)}
+                disabled={saving}
+              >
+                Delete
+              </button>
+          </div>
+        )}
+      </div>
+      {addingChild && (
+        <form className="subcategory-inline-create-form" onSubmit={(event) =>
+          createSubcategory(event, category, subcategory.id)
+        }>
+          <label htmlFor={`subcategory-${subcategory.id}`}>Add child under {subcategory.name}</label>
+          <input
+            id={`subcategory-${subcategory.id}`}
+            value={newSubcategoryNames[subcategory.id] || ''}
+            onChange={(event) => setNewSubcategoryNames((current) => ({
+              ...current,
+              [subcategory.id]: event.target.value,
+            }))}
+            maxLength="80"
+            placeholder="Subcategory name"
+            required
+          />
+          <button type="submit" disabled={saving}>Add</button>
+          <button type="button" onClick={() => setAddingSubcategoryTo('')} disabled={saving}>Cancel</button>
+        </form>
+      )}
+      {expanded && hasChildren && (
+        <ul className="subcategory-list nested-subcategory-list" aria-label={`${subcategory.name} subcategories`}>
+          {renderSubcategories(subcategory.subcategories, category)}
+        </ul>
+      )}
+    </li>
+    );
+  });
 
   return (
     <main className="category-manager">
@@ -220,68 +321,95 @@ const CategoryManager = () => {
                 </div>
               )}
 
-              <h3>Subcategories</h3>
+              <div className="category-tree-heading">
+                <h3>Category tree</h3>
+                <span>{category.subcategories.length} top-level {category.subcategories.length === 1 ? 'item' : 'items'}</span>
+              </div>
               {category.subcategories.length ? (
-                <ul className="subcategory-list">
-                  {category.subcategories.map((subcategory) => (
-                    <li key={subcategory.id}>
-                      {editingSubcategory?.id === subcategory.id ? (
-                        <form onSubmit={(event) => saveSubcategory(event, category)}>
-                          <input
-                            value={editingSubcategory.name}
-                            onChange={(event) => setEditingSubcategory({ ...editingSubcategory, name: event.target.value })}
-                            maxLength="80"
-                            aria-label="Subcategory name"
-                            required
-                          />
-                          <button type="submit" disabled={saving}>Save</button>
-                          <button type="button" onClick={() => setEditingSubcategory(null)} disabled={saving}>Cancel</button>
-                        </form>
-                      ) : (
-                        <>
-                          <span>{subcategory.name}</span>
-                          <div>
-                            <button
-                              type="button"
-                              onClick={() => setEditingSubcategory({ id: subcategory.id, name: subcategory.name })}
-                            >
-                              Rename
-                            </button>
-                            <button
-                              type="button"
-                              className="category-delete-button"
-                              onClick={() => deleteSubcategory(category, subcategory)}
-                              disabled={saving}
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <div className="category-tree-root">
+                    <div className="subcategory-title">
+                      {category.subcategories.length > 0 ? (
+                        <button
+                          type="button"
+                          className="subcategory-toggle"
+                          aria-label={`${expandedNodes[category.id] ? 'Collapse' : 'Expand'} ${category.name}`}
+                          aria-expanded={Boolean(expandedNodes[category.id])}
+                          onClick={() => toggleNode(category.id)}
+                        >
+                          {expandedNodes[category.id]
+                            ? <FiChevronDown aria-hidden="true" />
+                            : <FiChevronRight aria-hidden="true" />}
+                        </button>
+                      ) : <span className="subcategory-toggle-placeholder" />}
+                      <strong>{category.name}</strong>
+                      <span className="category-tree-root-label">Root category</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingSubcategoryTo((current) => current === category.id ? '' : category.id);
+                        setExpandedNodes((current) => ({ ...current, [category.id]: true }));
+                      }}
+                      aria-expanded={addingSubcategoryTo === category.id}
+                    >
+                      <FiPlus aria-hidden="true" /> Add child
+                    </button>
+                  </div>
+                  {addingSubcategoryTo === category.id && (
+                    <form className="subcategory-inline-create-form" onSubmit={(event) => createSubcategory(event, category)}>
+                      <label htmlFor={`subcategory-${category.id}`}>Add a subcategory under {category.name}</label>
+                      <input
+                        id={`subcategory-${category.id}`}
+                        value={newSubcategoryNames[category.id] || ''}
+                        onChange={(event) => setNewSubcategoryNames((current) => ({
+                          ...current,
+                          [category.id]: event.target.value,
+                        }))}
+                        maxLength="80"
+                        placeholder="Subcategory name"
+                        required
+                      />
+                      <button type="submit" disabled={saving}>Add</button>
+                      <button type="button" onClick={() => setAddingSubcategoryTo('')} disabled={saving}>Cancel</button>
+                    </form>
+                  )}
+                  {expandedNodes[category.id] && (
+                    <ul className="subcategory-list category-tree-list" aria-label={`${category.name} subcategories`}>
+                      {renderSubcategories(category.subcategories, category)}
+                    </ul>
+                  )}
+                </>
               ) : (
-                <p className="category-manager-message">No subcategories yet.</p>
-              )}
-
-              <form className="subcategory-create-form" onSubmit={(event) => createSubcategory(event, category)}>
-                <label htmlFor={`subcategory-${category.id}`}>Add a subcategory</label>
-                <div>
-                  <input
-                    id={`subcategory-${category.id}`}
-                    value={newSubcategoryNames[category.id] || ''}
-                    onChange={(event) => setNewSubcategoryNames((current) => ({
-                      ...current,
-                      [category.id]: event.target.value,
-                    }))}
-                    maxLength="80"
-                    placeholder={`For example, ${category.name === 'Cars' ? 'Honda' : 'Women'}`}
-                    required
-                  />
-                  <button type="submit" disabled={saving}>Add subcategory</button>
+                <div className="category-tree-empty">
+                  <p>No subcategories yet.</p>
+                  {addingSubcategoryTo === category.id ? (
+                    <form className="subcategory-inline-create-form" onSubmit={(event) => createSubcategory(event, category)}>
+                      <label htmlFor={`subcategory-${category.id}`}>Add a subcategory under {category.name}</label>
+                      <input
+                        id={`subcategory-${category.id}`}
+                        value={newSubcategoryNames[category.id] || ''}
+                        onChange={(event) => setNewSubcategoryNames((current) => ({
+                          ...current,
+                          [category.id]: event.target.value,
+                        }))}
+                        maxLength="80"
+                        placeholder="Subcategory name"
+                        required
+                      />
+                      <button type="submit" disabled={saving}>Add</button>
+                      <button type="button" onClick={() => setAddingSubcategoryTo('')} disabled={saving}>Cancel</button>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setAddingSubcategoryTo(category.id)}
+                    >
+                      <FiPlus aria-hidden="true" /> Add first subcategory
+                    </button>
+                  )}
                 </div>
-              </form>
+              )}
             </section>
           ))}
         </div>
