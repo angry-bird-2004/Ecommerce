@@ -29,8 +29,8 @@ const {
 } = require('./pricing-utils');
 const {
   encodeCartKey,
+  findSubcategoryByPath,
   isValidProductExpiryDate,
-  normalizeProductName,
   normalizeProductOptions,
   normalizeProductVendorCost,
   parseCartKey,
@@ -66,16 +66,27 @@ if (!MONGODB_URI) {
 
 let databaseConnectionPromise;
 const connectToDatabase = () => {
-  if (mongoose.connection.readyState === 1) {
-    return Promise.resolve();
-  }
   if (databaseConnectionPromise) {
     return databaseConnectionPromise;
+  }
+  if (mongoose.connection.readyState === 1) {
+    return Promise.resolve();
   }
 
   databaseConnectionPromise = mongoose
     .connect(MONGODB_URI, { dbName: MONGODB_NAME, serverSelectionTimeoutMS: 10000 })
-    .then(() => console.log(`MongoDB connected successfully to ${mongoose.connection.name}`))
+    .then(async () => {
+      const collections = await mongoose.connection.db
+        .listCollections({ name: Product.collection.name }, { nameOnly: true })
+        .toArray();
+      if (collections.length) {
+        const indexes = await Product.collection.indexes();
+        if (indexes.some((index) => index.name === 'unique_product_name_category_vendor')) {
+          await Product.collection.dropIndex('unique_product_name_category_vendor');
+        }
+      }
+      console.log(`MongoDB connected successfully to ${mongoose.connection.name}`);
+    })
     .finally(() => {
       databaseConnectionPromise = null;
     });
@@ -291,10 +302,6 @@ const productSchema = new mongoose.Schema({
     type: String,
     required: true,
   },
-  nameKey: {
-    type: String,
-    select: false,
-  },
   image: {
     type: String,
     required: true,
@@ -377,14 +384,6 @@ const productSchema = new mongoose.Schema({
     default: true,
   },
 });
-productSchema.index(
-  { nameKey: 1, category: 1, vendorId: 1 },
-  {
-    unique: true,
-    partialFilterExpression: { nameKey: { $type: 'string' } },
-    name: 'unique_product_name_category_vendor',
-  }
-);
 productSchema.index({ category: 1, vendorId: 1 }, { name: 'products_by_category_vendor' });
 const Product = mongoose.model('Product', productSchema);
 const SequenceCounter = mongoose.model('SequenceCounter', new mongoose.Schema({
@@ -392,14 +391,16 @@ const SequenceCounter = mongoose.model('SequenceCounter', new mongoose.Schema({
   value: { type: Number, required: true },
 }, { versionKey: false }), 'sequencecounters');
 
+const subcategorySchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true, maxlength: 80 },
+  slug: { type: String, required: true },
+});
+subcategorySchema.add({ subcategories: [subcategorySchema] });
 const Category = mongoose.model('Category', new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 80 },
   slug: { type: String, required: true, unique: true },
   purchaseMode: { type: String, enum: ['checkout', 'inquiry'], default: 'checkout' },
-  subcategories: [{
-    name: { type: String, required: true, trim: true, maxlength: 80 },
-    slug: { type: String, required: true },
-  }],
+  subcategories: [subcategorySchema],
 }));
 const Vendor = mongoose.model('Vendor', new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 120 },
@@ -496,20 +497,52 @@ const formatCategory = (category) => ({
     id: subcategory._id.toString(),
     name: subcategory.name,
     slug: subcategory.slug,
+    path: subcategory.slug,
+    subcategories: formatSubcategories(subcategory.subcategories, subcategory.slug),
   })),
 });
 
-const findDuplicateProduct = async ({ name, category, vendorId, excludingId }) => {
-  const scope = { category, vendorId: vendorId || null };
-  if (excludingId !== undefined) scope.id = { $ne: excludingId };
-  const nameKey = normalizeProductName(name);
-  const indexedMatch = await Product.findOne({ ...scope, nameKey }).select('id name').lean();
-  if (indexedMatch) return indexedMatch;
+const formatSubcategories = (subcategories, parentPath) => subcategories.map((subcategory) => {
+  const path = `${parentPath}/${subcategory.slug}`;
+  return {
+    id: subcategory._id.toString(),
+    name: subcategory.name,
+    slug: subcategory.slug,
+    path,
+    subcategories: formatSubcategories(subcategory.subcategories || [], path),
+  };
+});
 
-  const legacyProducts = await Product.find({ ...scope, nameKey: { $exists: false } })
-    .select('id name')
-    .lean();
-  return legacyProducts.find((product) => normalizeProductName(product.name) === nameKey) || null;
+const findSubcategoryById = (subcategories, id, parent = null) => {
+  for (const subcategory of subcategories) {
+    if (subcategory._id.toString() === id) return { subcategory, parent };
+    const match = findSubcategoryById(subcategory.subcategories || [], id, subcategory);
+    if (match) return match;
+  }
+  return null;
+};
+
+const findSubcategoryPath = (subcategories, id, parents = []) => {
+  for (const subcategory of subcategories) {
+    const path = [...parents, subcategory.slug];
+    if (subcategory._id.toString() === id) return path.join('/');
+    const nestedPath = findSubcategoryPath(subcategory.subcategories || [], id, path);
+    if (nestedPath) return nestedPath;
+  }
+  return '';
+};
+
+const getSubcategoryNamePath = (subcategories, path) => {
+  if (!path) return '';
+  let children = subcategories;
+  const names = [];
+  for (const slug of path.split('/')) {
+    const subcategory = children.find((entry) => entry.slug === slug);
+    if (!subcategory) return path;
+    names.push(subcategory.name);
+    children = subcategory.subcategories || [];
+  }
+  return names.join(' / ');
 };
 
 const reserveProductId = async () => {
@@ -743,19 +776,30 @@ app.post('/categories/:id/subcategories', fetchAdmin, async (req, res) => {
   try {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
     const slug = createSlug(name);
+    const parentId = req.body.parentId || '';
     if (!mongoose.isValidObjectId(req.params.id) || !name || name.length > 80 || !slug) {
       return res.status(400).json({ success: false, message: 'Enter a subcategory name up to 80 characters' });
+    }
+    if (parentId && !mongoose.isValidObjectId(parentId)) {
+      return res.status(400).json({ success: false, message: 'Choose a valid parent subcategory' });
     }
 
     const category = await Category.findById(req.params.id);
     if (!category) {
       return res.status(404).json({ success: false, message: 'Category not found' });
     }
-    if (category.subcategories.some((subcategory) => subcategory.slug === slug)) {
+    const parent = parentId
+      ? findSubcategoryById(category.subcategories, parentId)?.subcategory
+      : null;
+    if (parentId && !parent) {
+      return res.status(404).json({ success: false, message: 'Parent subcategory not found' });
+    }
+    const siblings = parent ? parent.subcategories : category.subcategories;
+    if (siblings.some((subcategory) => subcategory.slug === slug)) {
       return res.status(409).json({ success: false, message: 'That subcategory already exists' });
     }
 
-    category.subcategories.push({ name, slug });
+    siblings.push({ name, slug });
     await category.save();
     res.status(201).json({ success: true, category: formatCategory(category) });
   } catch (error) {
@@ -773,11 +817,13 @@ app.put('/categories/:id/subcategories/:subcategoryId', fetchAdmin, async (req, 
     }
 
     const category = await Category.findById(req.params.id);
-    const subcategory = category?.subcategories.id(req.params.subcategoryId);
-    if (!subcategory) {
+    const match = category && findSubcategoryById(category.subcategories, req.params.subcategoryId);
+    if (!match) {
       return res.status(404).json({ success: false, message: 'Subcategory not found' });
     }
-    if (category.subcategories.some((entry) =>
+    const { subcategory, parent } = match;
+    const siblings = parent ? parent.subcategories : category.subcategories;
+    if (siblings.some((entry) =>
       entry._id.toString() !== subcategory.id && entry.name.toLowerCase() === name.toLowerCase()
     )) {
       return res.status(409).json({ success: false, message: 'That subcategory already exists' });
@@ -799,18 +845,20 @@ app.delete('/categories/:id/subcategories/:subcategoryId', fetchAdmin, async (re
     }
 
     const category = await Category.findById(req.params.id);
-    const subcategory = category?.subcategories.id(req.params.subcategoryId);
-    if (!subcategory) {
+    const match = category && findSubcategoryById(category.subcategories, req.params.subcategoryId);
+    if (!match) {
       return res.status(404).json({ success: false, message: 'Subcategory not found' });
     }
-    if (await Product.exists({ category: category.slug, subcategory: subcategory.slug })) {
+    const subcategoryPath = findSubcategoryPath(category.subcategories, req.params.subcategoryId);
+    const productPath = new RegExp(`^${subcategoryPath}(?:/|$)`);
+    if (await Product.exists({ category: category.slug, subcategory: productPath })) {
       return res.status(409).json({
         success: false,
         message: "Move or remove this subcategory's products before deleting it",
       });
     }
 
-    subcategory.deleteOne();
+    match.subcategory.deleteOne();
     await category.save();
     res.json({ success: true, category: formatCategory(category) });
   } catch (error) {
@@ -837,7 +885,10 @@ app.post('/addproduct', fetchAdmin, async (req, res) => {
       : typeof req.body.modelUrl === 'string' ? req.body.modelUrl.trim() : null;
     const images = Array.isArray(req.body.images) ? req.body.images : [req.body.image].filter(Boolean);
     const selectedCategory = await Category.findOne({ slug: category });
-    const selectedSubcategory = selectedCategory?.subcategories.find((entry) => entry.slug === subcategory);
+    const selectedSubcategory = findSubcategoryByPath(
+      selectedCategory?.subcategories || [],
+      subcategory
+    );
     if (requestedVendorId && !mongoose.isValidObjectId(requestedVendorId)) {
       return res.status(400).json({ success: false, message: 'Choose a valid vendor' });
     }
@@ -881,23 +932,9 @@ app.post('/addproduct', fetchAdmin, async (req, res) => {
       });
     }
 
-    const duplicateProduct = await findDuplicateProduct({
-      name,
-      category,
-      vendorId: selectedVendor?._id,
-    });
-    if (duplicateProduct) {
-      return res.status(409).json({
-        success: false,
-        message: `This product already exists for the selected vendor and category (product ID ${duplicateProduct.id}).`,
-        productId: duplicateProduct.id,
-      });
-    }
-
     const newProduct = new Product({
       id: await reserveProductId(),
       name: name.trim(),
-      nameKey: normalizeProductName(name),
       image: images[0].trim(),
       images: images.map((image) => image.trim()),
       modelUrl,
@@ -926,7 +963,7 @@ app.post('/addproduct', fetchAdmin, async (req, res) => {
         success: false,
         message: isIdConflict
           ? 'A product ID conflict occurred. Please retry the save.'
-          : 'This product already exists for the selected vendor and category.',
+          : 'A conflicting product record already exists.',
       });
     }
     res.status(500).json({ success: false, message: error.message });
@@ -964,7 +1001,10 @@ app.put('/updateproduct/:id', fetchAdmin, async (req, res) => {
     const newPrice = Number(req.body.new_price);
     const oldPrice = Number(req.body.old_price);
     const selectedCategory = await Category.findOne({ slug: category });
-    const selectedSubcategory = selectedCategory?.subcategories.find((entry) => entry.slug === subcategory);
+    const selectedSubcategory = findSubcategoryByPath(
+      selectedCategory?.subcategories || [],
+      subcategory
+    );
     const existingProduct = await Product.findOne({ id });
     const modelUrl = req.body.modelUrl === undefined
       ? existingProduct?.modelUrl || ''
@@ -1015,22 +1055,7 @@ app.put('/updateproduct/:id', fetchAdmin, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
-    const duplicateProduct = await findDuplicateProduct({
-      name,
-      category,
-      vendorId: selectedVendor?._id,
-      excludingId: id,
-    });
-    if (duplicateProduct) {
-      return res.status(409).json({
-        success: false,
-        message: `This product already exists for the selected vendor and category (product ID ${duplicateProduct.id}).`,
-        productId: duplicateProduct.id,
-      });
-    }
-
     existingProduct.name = name.trim();
-    existingProduct.nameKey = normalizeProductName(name);
     existingProduct.image = images[0].trim();
     existingProduct.images = images.map((image) => image.trim());
     existingProduct.modelUrl = modelUrl;
@@ -1110,9 +1135,9 @@ const getProductsForCatalog = async (includeAdminDetails) => {
       averageRating,
       category_name: category?.name || product.category,
       purchase_mode: category?.purchaseMode || 'checkout',
-      subcategory_name: category?.subcategories.find((subcategory) =>
-        subcategory.slug === product.subcategory
-      )?.name || product.subcategory || '',
+      subcategory_name: category
+        ? getSubcategoryNamePath(category.subcategories || [], product.subcategory)
+        : product.subcategory || '',
       ...(includeAdminDetails ? {
         vendorId: vendorId?.toString() || '',
         vendorCost: vendorCost ?? null,

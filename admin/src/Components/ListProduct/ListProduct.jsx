@@ -15,6 +15,16 @@ const MAX_IMAGE_SIZE = 4 * 1024 * 1024;
 const MAX_IMAGES = 10;
 const MAX_MODEL_SIZE = 4 * 1024 * 1024;
 
+const flattenSubcategories = (subcategories, parentLabel = '', parentPath = '') =>
+  subcategories.flatMap((subcategory) => {
+    const path = subcategory.path || [parentPath, subcategory.slug].filter(Boolean).join('/');
+    const label = [parentLabel, subcategory.name].filter(Boolean).join(' / ');
+    return [
+      { ...subcategory, path, label },
+      ...flattenSubcategories(subcategory.subcategories || [], label, path),
+    ];
+  });
+
 const readResponse = async (response) => {
   const data = await response.json();
   if (!response.ok || data.success === false) {
@@ -316,10 +326,19 @@ const ListProduct = () => {
   };
 
   const editCategory = categories.find((category) => category.slug === editingProduct?.category);
+  const editSubcategoryOptions = flattenSubcategories(editCategory?.subcategories || []);
   const categoryName = (slug) => categories.find((category) => category.slug === slug)?.name || slug;
   const subcategoryName = (categorySlug, subcategorySlug) => {
     const category = categories.find((item) => item.slug === categorySlug);
-    return category?.subcategories.find((item) => item.slug === subcategorySlug)?.name || subcategorySlug;
+    let children = category?.subcategories || [];
+    const names = [];
+    for (const slug of subcategorySlug.split('/')) {
+      const match = children.find((item) => item.slug === slug);
+      if (!match) return subcategorySlug;
+      names.push(match.name);
+      children = match.subcategories || [];
+    }
+    return names.join(' / ');
   };
   const vendorName = (vendorId) => vendors.find((vendor) => vendor.id === String(vendorId || ''))?.name || 'Unassigned';
   const searchQuery = searchText.trim().toLowerCase();
@@ -645,13 +664,13 @@ const ListProduct = () => {
                 Hidden products stay in admin and cannot be purchased.
               </span>
             </label>
-            {editCategory?.subcategories?.length > 0 && (
+            {editSubcategoryOptions.length > 0 && (
               <label>
                 Subcategory
                 <select name="subcategory" value={editingProduct.subcategory || ''} onChange={updateEditField}>
                   <option value="">No subcategory</option>
-                  {editCategory.subcategories.map((subcategory) => (
-                    <option key={subcategory.id} value={subcategory.slug}>{subcategory.name}</option>
+                  {editSubcategoryOptions.map((subcategory) => (
+                    <option key={subcategory.id} value={subcategory.path}>{subcategory.label}</option>
                   ))}
                 </select>
               </label>

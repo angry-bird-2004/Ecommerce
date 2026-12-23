@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   encodeCartKey,
+  findSubcategoryByPath,
   isValidProductExpiryDate,
   normalizeProductName,
   normalizeProductOptions,
@@ -73,4 +74,15 @@ test('normalizes product names for reliable duplicate matching', () => {
   assert.equal(normalizeProductName('ＡＢＣ'), 'abc');
   assert.equal(normalizeProductName(''), '');
   assert.equal(normalizeProductName(null), '');
+});
+
+test('resolves both legacy and nested subcategory paths', () => {
+  const subcategories = [{
+    slug: 'clothing',
+    subcategories: [{ slug: 'shirts', subcategories: [{ slug: 'linen' }] }],
+  }];
+
+  assert.equal(findSubcategoryByPath(subcategories, 'clothing').slug, 'clothing');
+  assert.equal(findSubcategoryByPath(subcategories, 'clothing/shirts/linen').slug, 'linen');
+  assert.equal(findSubcategoryByPath(subcategories, 'clothing/linen'), null);
 });

@@ -10,6 +10,16 @@ const MAX_IMAGE_SIZE = 4 * 1024 * 1024;
 const MAX_IMAGES = 10;
 const MAX_MODEL_SIZE = 4 * 1024 * 1024;
 
+const flattenSubcategories = (subcategories, parentLabel = '', parentPath = '') =>
+  subcategories.flatMap((subcategory) => {
+    const path = subcategory.path || [parentPath, subcategory.slug].filter(Boolean).join('/');
+    const label = [parentLabel, subcategory.name].filter(Boolean).join(' / ');
+    return [
+      { ...subcategory, path, label },
+      ...flattenSubcategories(subcategory.subcategories || [], label, path),
+    ];
+  });
+
 const AddProduct = () => {
   const [searchParams] = useSearchParams();
   const [productDetails, setProductDetails] = useState({
@@ -116,6 +126,7 @@ const AddProduct = () => {
   }, [images]);
 
   const selectedCategory = categories.find((category) => category.slug === productDetails.category);
+  const subcategoryOptions = flattenSubcategories(selectedCategory?.subcategories || []);
   const categoryMatches = existingProducts.filter((product) =>
     product.category === productDetails.category
   );
@@ -535,8 +546,8 @@ const AddProduct = () => {
                 ? 'Select subcategory'
                 : 'No subcategories yet'}
           </option>
-          {selectedCategory?.subcategories?.map((subcategory) => (
-            <option key={subcategory.id} value={subcategory.slug}>{subcategory.name}</option>
+          {subcategoryOptions.map((subcategory) => (
+            <option key={subcategory.id} value={subcategory.path}>{subcategory.label}</option>
           ))}
         </select>
         {selectedCategory && !selectedCategory.subcategories?.length && (
@@ -587,7 +598,7 @@ const AddProduct = () => {
           <p className="addproduct-error" role="alert">{suggestionError}</p>
         ) : (
           <p className="addproduct-category-help">
-            Selecting a saved product updates it instead of creating a duplicate. New products are created only when no saved product is selected.
+            Selecting a saved product updates it. Leave this empty to create a new product; names may repeat and each product has its own ID.
           </p>
         )}
         {selectedProductId && (

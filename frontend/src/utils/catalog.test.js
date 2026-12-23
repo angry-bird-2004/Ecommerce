@@ -100,12 +100,43 @@ test('builds one sorted category tree from managed categories and products', () 
     {
       slug: 'clothing',
       name: 'Clothing',
-      subcategories: [{ slug: 'tops', name: 'Tops' }],
+      subcategories: [{ slug: 'tops', name: 'Tops', path: 'tops', subcategories: [] }],
     },
     {
       slug: 'home-decor',
       name: 'Home Decor',
-      subcategories: [{ slug: 'candles', name: 'Candles' }],
+      subcategories: [{ slug: 'candles', name: 'Candles', path: 'candles', subcategories: [] }],
     },
   ]);
+});
+
+test('preserves nested category trees and includes descendant products in parent filters', () => {
+  const categories = buildProductCategories(
+    [{
+      slug: 'clothing',
+      name: 'Clothing',
+      subcategories: [{
+        slug: 'tops',
+        name: 'Tops',
+        path: 'tops',
+        subcategories: [{
+          slug: 'shirts',
+          name: 'Shirts',
+          path: 'tops/shirts',
+          subcategories: [],
+        }],
+      }],
+    }],
+    [{ id: 5, category: 'clothing', subcategory: 'tops/shirts' }]
+  );
+  const results = filterAndSortProducts(
+    [
+      { id: 5, category: 'clothing', subcategory: 'tops/shirts', new_price: 10 },
+      { id: 6, category: 'clothing', subcategory: 'jackets', new_price: 10 },
+    ],
+    { ...defaultFilters, category: 'clothing', subcategory: 'tops' }
+  );
+
+  expect(categories[0].subcategories[0].subcategories[0].path).toBe('tops/shirts');
+  expect(results.map((product) => product.id)).toEqual([5]);
 });
