@@ -277,25 +277,6 @@
   flex-shrink: 0;
 }
 
-.miller-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 99px;
-  background: rgba(148, 163, 184, 0.16);
-  color: var(--text-secondary, #94a3b8);
-  font-size: 0.72rem;
-  font-weight: 600;
-}
-
-.miller-rail-item.active .miller-badge {
-  background: var(--nav-accent-strong);
-  color: var(--surface-color, #fffefa);
-}
-
 .miller-rail-expand {
   display: grid;
   width: 36px;

@@ -46,11 +46,6 @@ const flattenAllCategories = (categories) => {
   return results;
 };
 
-const countDescendants = (node) => {
-  if (!node?.subcategories?.length) return 0;
-  return node.subcategories.reduce((sum, child) => sum + 1 + countDescendants(child), 0);
-};
-
 // Recursive nested list for Level 4+ inside Column 3
 const DeepLeafList = ({ items, categorySlug, parentPath, activeSubParam, onNavigate }) => {
   const [expanded, setExpanded] = useState({});
@@ -413,7 +408,6 @@ const Navbar = ({ theme, onThemeToggle }) => {
                               {menuCategories.map((entry) => {
                                 const isActive =
                                   !trimmedCatSearch && selectedCategory?.slug === entry.slug;
-                                const subCount = countDescendants(entry);
                                 return (
                                   <div
                                     key={entry.slug}
@@ -433,9 +427,6 @@ const Navbar = ({ theme, onThemeToggle }) => {
                                       {entry.name}
                                     </Link>
                                     <span className="miller-meta">
-                                      {subCount > 0 && (
-                                        <span className="miller-badge">{subCount}</span>
-                                      )}
                                       {entry.subcategories?.length > 0 && (
                                         <button
                                           type="button"
@@ -755,9 +746,6 @@ const Navbar = ({ theme, onThemeToggle }) => {
                                           aria-label={`Browse ${item.name} subcategories`}
                                           onClick={() => setMobileStack((s) => [...s, item])}
                                         >
-                                          <span className="miller-badge">
-                                            {countDescendants(item)}
-                                          </span>
                                           <FiChevronRight size={16} aria-hidden="true" />
                                         </button>
                                       </div>
